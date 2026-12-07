@@ -48,6 +48,8 @@ export class EventRouter implements WhatsAppEventHandler {
     const route = await this.channels.resolve(event.phoneNumberId)
     // No company owns this number: set it aside. Guessing would be a data leak.
     if (!route) return 'unroutable'
+    // Its company took it out of Vortomi: nothing more is recorded on it (and nothing to warn about).
+    if (route.removed) return 'handled'
 
     const inbound = await withTenant(this.db, route.tenantId, async (scope) => {
       switch (event.kind) {

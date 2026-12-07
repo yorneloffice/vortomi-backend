@@ -76,6 +76,7 @@ export const CONSOLE_ACTIONS = [
   'channel.connected',
   'channel.replaced',
   'channel.refreshed',
+  'channel.removed',
   'tenant.admin_invited',
   'tenant.owner_invited',
   'tenant.invitation_renewed',

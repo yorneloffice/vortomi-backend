@@ -22,7 +22,8 @@ import { NoChannelError, NotADraftError, NotDiscardableError, TenantNotFoundErro
 import { TokenRequiredError } from '../modules/platform/channel-admin-service.ts'
 import { MetaRefusedError, NumberNotInAccountError, NumberTakenError } from '../modules/platform/channel-errors.ts'
 import { AlreadyPlatformAdminError, NotOnYourselfError, PlatformAdminNotFoundError, StaffSessionNotFoundError } from '../modules/platform/platform-team-service.ts'
-import { ChannelNotFoundError } from '../modules/team/channel-list.ts'
+import { ChannelNotFoundError, ChannelRemovedError } from '../modules/team/channel-list.ts'
+import { ChannelRemovalError } from '../modules/channels/channel-removal.ts'
 import { SignupCodeRejectedError, SignupGrantMismatchError, SignupUnavailableError } from '../modules/channels/channel-signup-service.ts'
 import {
   AlreadyMemberError,
@@ -93,6 +94,7 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
   [NumberNotInAccountError, 422, 'number_not_in_account'],
   [TokenRequiredError, 422, 'token_required'],
   [ChannelNotFoundError, 404, 'channel_not_found'],
+  [ChannelRemovedError, 409, 'channel_removed'],
   [SignupUnavailableError, 409, 'signup_unavailable'],
   [SignupCodeRejectedError, 422, 'signup_code_rejected'],
   [SignupGrantMismatchError, 422, 'signup_grant_mismatch'],
@@ -209,6 +211,7 @@ export function toApiError(error: unknown): ApiError | null {
   if (error instanceof PaymentRuleError) return new ApiError(error.status, error.code, error.message)
   if (error instanceof PaymentFormError) return new ApiError(422, error.code, error.message)
   if (error instanceof ExemptionRuleError) return new ApiError(error.status, error.code, error.message)
+  if (error instanceof ChannelRemovalError) return new ApiError(error.status, error.code, error.message)
   for (const [type, status, code] of DOMAIN_ERRORS) {
     if (error instanceof type) return new ApiError(status, code, error.message)
   }

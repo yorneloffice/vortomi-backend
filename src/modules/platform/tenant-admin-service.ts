@@ -121,7 +121,8 @@ export class TenantAdminService {
     const [rows, channels, people] = await Promise.all([
       this.db.select(tenantColumns).from(tenants).orderBy(asc(tenants.name)),
       this.db
-        .select({ tenantId: channelAccounts.tenantId, id: channelAccounts.id, label: channelAccounts.label, displayNumber: channelAccounts.displayNumber, status: channelAccounts.status })
+        // statusReason: a number the company took out of Vortomi is not a problem to flag (mockup web-54).
+        .select({ tenantId: channelAccounts.tenantId, id: channelAccounts.id, label: channelAccounts.label, displayNumber: channelAccounts.displayNumber, status: channelAccounts.status, statusReason: channelAccounts.statusReason })
         .from(channelAccounts)
         .orderBy(asc(channelAccounts.label)),
       this.db
@@ -150,6 +151,9 @@ export class TenantAdminService {
           wabaId: channelAccounts.wabaId,
           status: channelAccounts.status,
           statusReason: channelAccounts.statusReason,
+          statusChangedAt: channelAccounts.statusChangedAt,
+          // Who took it out of Vortomi (status_reason removed, mockup web-54).
+          removedByName: sql<string | null>`(select u.name from ${users} u where u.id = ${channelAccounts.removedBy})`,
           tokenExpiresAt: channelAccounts.tokenExpiresAt,
           // Whether it can send: the token itself never leaves the server.
           hasToken: sql<boolean>`exists (select 1 from ${channelCredentials} cc where cc.channel_account_id = ${channelAccounts.id})`,

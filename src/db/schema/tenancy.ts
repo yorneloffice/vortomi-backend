@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, check, index, integer, pgTable, text, unique, uniqueIndex } from 'drizzle-orm/pg-core'
+import { boolean, check, index, integer, pgTable, text, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { createdAtColumn, oneOf, tenantIdColumn, timestamptz, uuidIdColumn } from './columns.ts'
 import { CHANNEL_STATUSES, CHANNEL_STATUS_REASONS, SELLS, SELL_METHODS, TENANT_PLANS, TENANT_STATUSES } from './enums.ts'
 
@@ -83,6 +83,9 @@ export const channelAccounts = pgTable(
     // When the stored token stops working (a number connected with «Conectar WhatsApp» gets a 60-day
     // one); null when it does not expire or is not known. Not a secret: the panel warns before it.
     tokenExpiresAt: timestamptz('token_expires_at'),
+    // Who took it out of Vortomi (status_reason removed): a person of the company or of our team (a
+    // users id, like orders.confirmed_by); null otherwise.
+    removedBy: uuid('removed_by'),
     createdAt: createdAtColumn(),
   },
   (t) => [
@@ -92,5 +95,6 @@ export const channelAccounts = pgTable(
     check('channel_accounts_status_check', oneOf(t.status, CHANNEL_STATUSES)),
     check('channel_accounts_status_reason_check', oneOf(t.statusReason, CHANNEL_STATUS_REASONS)),
     check('channel_accounts_phone_number_id_check', sql`${t.phoneNumberId} ~ '^[0-9]+$'`),
+    check('channel_accounts_removed_by_check', sql`${t.removedBy} is null or ${t.statusReason} = 'removed'`),
   ],
 )

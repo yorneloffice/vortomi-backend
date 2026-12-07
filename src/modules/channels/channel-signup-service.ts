@@ -143,7 +143,10 @@ export class ChannelSignupService {
     return rows.length > 0
   }
 
-  /** The same number connected again (a new token) keeps its row: conversations stay with it. */
+  /**
+   * The same number connected again (a new token) keeps its row: conversations stay with it, also
+   * those of a number the company had taken out of Vortomi keeping its history (mockup web-54).
+   */
   private async saveChannel(
     tenantId: string,
     input: SignupInput,
@@ -158,7 +161,7 @@ export class ChannelSignupService {
       await this.db
         .update(channelAccounts)
         // Connected again: whatever cut it before (the owner, Meta) no longer applies.
-        .set({ ...changes, wabaId: input.wabaId, status: 'connected', statusReason: null, statusChangedAt: sql`now()` })
+        .set({ ...changes, wabaId: input.wabaId, status: 'connected', statusReason: null, statusChangedAt: sql`now()`, removedBy: null })
         .where(eq(channelAccounts.id, existing.id))
       return existing.id
     }

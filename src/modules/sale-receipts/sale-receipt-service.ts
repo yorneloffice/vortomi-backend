@@ -149,10 +149,12 @@ export class SaleReceiptService {
       .values({ tenantId, mimeType: picture.mimeType, sizeBytes: picture.bytes.length, content: picture.bytes })
       .returning({ id: mediaFiles.id })
     await tx.insert(saleReceipts).values({ tenantId, orderId: order.id, number: numbered?.number ?? null, code: numbered?.code ?? null, mediaId: file!.id, issuedBy: scope.member.userId })
-    const target = await findTarget(tx, tenantId, order.conversationId)
-    if (!target) return null
+    // Without its chat (its number was taken out of Vortomi) the receipt stays with the order only.
+    const { conversationId } = order
+    const target = conversationId ? await findTarget(tx, tenantId, conversationId) : null
+    if (!conversationId || !target) return null
     const caption = receiptCaption(order.customerName)
-    const messageId = await storeBotText(tx, tenantId, order.conversationId, botMessageId('sale-receipt', order.id), caption, 'image')
+    const messageId = await storeBotText(tx, tenantId, conversationId, botMessageId('sale-receipt', order.id), caption, 'image')
     return messageId === null ? null : { messageId, ...target, body: caption, image: { ...picture, filename } }
   }
 

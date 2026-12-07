@@ -76,6 +76,8 @@ export class PlatformAlertService {
       .select({ id: channelAccounts.id, tenantId: channelAccounts.tenantId, label: channelAccounts.label, status: channelAccounts.status, statusReason: channelAccounts.statusReason, statusChangedAt: channelAccounts.statusChangedAt, tokenExpiresAt: channelAccounts.tokenExpiresAt, wabaId: channelAccounts.wabaId, apps: channelAppChecks.apps, appsCheckedAt: channelAppChecks.checkedAt })
       .from(channelAccounts)
       .leftJoin(channelAppChecks, eq(channelAppChecks.channelAccountId, channelAccounts.id))
+      // Taken out by its company (mockup web-54): nothing to watch or warn about.
+      .where(sql`${channelAccounts.statusReason} is distinct from 'removed'`)
     return rows.map(({ apps, ...channel }) => ({ ...channel, foreignApps: (apps ?? []).filter((app) => !app.ours).map(({ id, name, firstSeenAt }) => ({ id, name, firstSeenAt })) }))
   }
 

@@ -9,6 +9,7 @@ import type { ConversationQueries } from '../conversations/conversation-queries.
 import { renderBody } from '../templates/template-body.ts'
 import { withTenant } from '../tenancy/tenant-scope.ts'
 import { WhatsAppApiError, type WhatsAppSender } from '../whatsapp/cloud-api.client.ts'
+import { ChannelRemovedError } from '../team/channel-list.ts'
 import { isWithinServiceWindow } from './service-window.ts'
 
 export class ServiceWindowClosedError extends Error {
@@ -166,12 +167,15 @@ export class OutboundService {
         wabaId: channelAccounts.wabaId,
         to: contacts.waId,
         lastInboundAt: contacts.lastInboundAt,
+        statusReason: channelAccounts.statusReason,
       })
       .from(conversations)
       .innerJoin(contacts, and(eq(contacts.tenantId, conversations.tenantId), eq(contacts.id, conversations.contactId)))
       .innerJoin(channelAccounts, and(eq(channelAccounts.tenantId, contacts.tenantId), eq(channelAccounts.id, contacts.channelAccountId)))
       .where(and(eq(conversations.tenantId, tenantId), eq(conversations.id, origin.conversationId)))
     if (!target) throw new ConversationNotFoundError()
+    // Its number was taken out of Vortomi: the conversation is read-only history.
+    if (target.statusReason === 'removed') throw new ChannelRemovedError()
 
     const draft = await draftFor(scope, target)
     // ON CONFLICT covers two identical requests racing past the lookup above.

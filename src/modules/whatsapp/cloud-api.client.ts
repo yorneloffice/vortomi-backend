@@ -96,6 +96,8 @@ export interface WabaDirectory {
   businessVerification(wabaId: string, accessToken: string): Promise<string | null>
   /** Subscribes our app to the account's webhooks, so its messages reach us. */
   subscribeApp(wabaId: string, accessToken: string): Promise<void>
+  /** Stops Meta's webhooks of that account reaching our app (a number taken out of Vortomi). */
+  unsubscribeApp(wabaId: string, accessToken: string): Promise<void>
   numberDetails(phoneNumberId: string, accessToken: string): Promise<NumberDetails>
   /** Puts a new number on Cloud API with its two-step verification PIN (6 digits). */
   registerNumber(phoneNumberId: string, accessToken: string, pin: string): Promise<void>
@@ -269,6 +271,10 @@ export class CloudApiClient implements WhatsAppSender, TypingIndicator, MediaDow
     await this.request('POST', `${wabaId}/subscribed_apps`, accessToken, {})
   }
 
+  async unsubscribeApp(wabaId: string, accessToken: string): Promise<void> {
+    await this.request('DELETE', `${wabaId}/subscribed_apps`, accessToken)
+  }
+
   async tokenApp(accessToken: string): Promise<MetaApp> {
     const parsed = appSchema.safeParse(await this.request('GET', 'app?fields=id,name', accessToken))
     if (!parsed.success) throw new WhatsAppApiError('Graph API returned no app', null, null)
@@ -310,7 +316,7 @@ export class CloudApiClient implements WhatsAppSender, TypingIndicator, MediaDow
   }
 
   /** A plain object goes as JSON; a form (a file upload) as multipart, its boundary set by fetch. */
-  private async request(method: 'GET' | 'POST', path: string, accessToken: string, payload?: object | FormData): Promise<unknown> {
+  private async request(method: 'GET' | 'POST' | 'DELETE', path: string, accessToken: string, payload?: object | FormData): Promise<unknown> {
     if (!ALLOWED_PATHS.test(path)) throw new WhatsAppApiError('Invalid Graph API path', null, null)
     const url = `https://graph.facebook.com/${this.apiVersion}/${path}`
 

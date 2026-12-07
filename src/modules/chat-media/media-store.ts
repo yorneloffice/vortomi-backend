@@ -22,7 +22,12 @@ export interface MediaStore {
   /** `key` is unique per message ("<tenant>/<message>"); writing it again replaces the copy. */
   put(key: string, kind: ChatMediaKind, file: MediaFile): Promise<PutResult>
   get(objectKey: string, kind: ChatMediaKind, variant: MediaVariant): Promise<MediaFile>
+  /** Deletes our copies (and the copies made from them); a key already gone is not an error. */
+  remove(objectKeys: readonly string[], kind: ChatMediaKind): Promise<void>
 }
+
+/** How many keys one delete call takes (Cloudinary's Admin API caps it at 100). */
+export const REMOVE_BATCH = 100
 
 /** A store could not keep or give back a file. The reason never carries a URL or a key. */
 export class MediaStoreError extends Error {

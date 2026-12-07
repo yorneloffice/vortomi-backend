@@ -100,7 +100,11 @@ export class AppSubscriptionWatch {
   }
 
   async checkAll(): Promise<CheckSummary> {
-    const channels: WatchedChannel[] = await this.db.select({ id: channelAccounts.id, tenantId: channelAccounts.tenantId, wabaId: channelAccounts.wabaId }).from(channelAccounts)
+    // A number taken out of Vortomi has no token left and receives nothing: not read.
+    const channels: WatchedChannel[] = await this.db
+      .select({ id: channelAccounts.id, tenantId: channelAccounts.tenantId, wabaId: channelAccounts.wabaId })
+      .from(channelAccounts)
+      .where(sql`${channelAccounts.statusReason} is distinct from 'removed'`)
     if (channels.length === 0) return { checked: 0, failed: 0, withForeignApps: 0 }
 
     const readings = new Map<string, Reading>()
@@ -174,6 +178,7 @@ export function watchingSubscriptions(directory: WabaDirectory, watch: Pick<AppS
       await directory.subscribeApp(wabaId, token)
       watch.wake()
     },
+    unsubscribeApp: (wabaId, token) => directory.unsubscribeApp(wabaId, token),
     numberDetails: (phoneNumberId, token) => directory.numberDetails(phoneNumberId, token),
     registerNumber: (phoneNumberId, token, pin) => directory.registerNumber(phoneNumberId, token, pin),
     requestAppDataSync: (phoneNumberId, token, kind) => directory.requestAppDataSync(phoneNumberId, token, kind),

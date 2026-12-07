@@ -21,6 +21,8 @@ export type ChannelStatus = (typeof CHANNEL_STATUSES)[number]
  * inactive: the phone (or a companion) was not opened for too long;
  * access_removed: our access to the account was removed for another reason;
  * banned / ban_scheduled / restricted: Meta's enforcement; account_deleted: the account is gone.
+ * removed: the company itself took it out of Vortomi («Desconectar de Vortomi», mockup web-54); its
+ * conversations stay as history and only «Conectar con WhatsApp» brings it back.
  */
 export const CHANNEL_STATUS_REASONS = [
   'owner_disconnected',
@@ -31,6 +33,7 @@ export const CHANNEL_STATUS_REASONS = [
   'ban_scheduled',
   'restricted',
   'account_deleted',
+  'removed',
 ] as const
 export type ChannelStatusReason = (typeof CHANNEL_STATUS_REASONS)[number]
 

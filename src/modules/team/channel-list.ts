@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { channelAccounts } from '../../db/schema/index.ts'
+import { channelAccounts, users } from '../../db/schema/index.ts'
 import type { MemberScope } from '../access/member-scope.ts'
 
 /** The company's WhatsApp numbers. Ids and labels only: the access token never leaves the server. */
@@ -18,8 +18,11 @@ export function listChannels(scope: MemberScope) {
       statusChangedAt: channelAccounts.statusChangedAt,
       coexistence: channelAccounts.coexistence,
       tokenExpiresAt: channelAccounts.tokenExpiresAt,
+      // Who took it out of Vortomi (status_reason removed); null for anyone else's cause.
+      removedByName: users.name,
     })
     .from(channelAccounts)
+    .leftJoin(users, eq(users.id, channelAccounts.removedBy))
     .where(eq(channelAccounts.tenantId, scope.tenantId))
     .orderBy(asc(channelAccounts.label))
 }
@@ -28,6 +31,14 @@ export class ChannelNotFoundError extends Error {
   constructor() {
     super('Number not found in this company')
     this.name = 'ChannelNotFoundError'
+  }
+}
+
+/** The number was taken out of Vortomi: its conversations are read-only history (mockup web-54). */
+export class ChannelRemovedError extends Error {
+  constructor() {
+    super('That number was taken out of Vortomi')
+    this.name = 'ChannelRemovedError'
   }
 }
 

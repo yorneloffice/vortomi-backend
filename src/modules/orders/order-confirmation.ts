@@ -24,11 +24,12 @@ export class OrderConfirmation {
   async confirm(scope: MemberScope, orderId: string): Promise<{ draft: BotDraft | null } & SaleOutcome> {
     const order = await this.orders.confirm(scope, orderId)
     if (!order) return { draft: null, stockShortfalls: [] }
-    const { stockShortfalls } = order
-    const target = await findTarget(scope.tx, scope.tenantId, order.conversationId)
-    if (!target) return { draft: null, stockShortfalls }
+    const { stockShortfalls, conversationId } = order
+    // Without its chat (its number was taken out of Vortomi) there is nobody to tell.
+    const target = conversationId ? await findTarget(scope.tx, scope.tenantId, conversationId) : null
+    if (!conversationId || !target) return { draft: null, stockShortfalls }
     const body = confirmationText(order.customerName)
-    const messageId = await storeBotText(scope.tx, scope.tenantId, order.conversationId, botMessageId('order-confirmed', orderId), body)
+    const messageId = await storeBotText(scope.tx, scope.tenantId, conversationId, botMessageId('order-confirmed', orderId), body)
     return { draft: messageId === null ? null : { messageId, ...target, body }, stockShortfalls }
   }
 

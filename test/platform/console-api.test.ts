@@ -205,7 +205,7 @@ describe('correcting a connected number', () => {
     const detail = (await console_('GET', `/tenants/${tenantId}`)).json<{ channels: { id: string; displayNumber: string; phoneNumberId?: string }[] }>()
     expect(detail.channels).toEqual([expect.objectContaining({ id: channelId, displayNumber: '+58 241-555-0102' })])
     const route = await new ChannelDirectory(t.db).resolve('400000000000002')
-    expect(route).toEqual({ tenantId, channelAccountId: channelId })
+    expect(route).toEqual({ tenantId, channelAccountId: channelId, removed: false })
     expect(await new ChannelDirectory(t.db).resolve('400000000000001')).toBeNull()
     const kept = await t.db.select({ id: conversations.id }).from(conversations).where(eq(conversations.tenantId, tenantId))
     expect(kept.length).toBeGreaterThan(0)

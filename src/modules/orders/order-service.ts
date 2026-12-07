@@ -28,7 +28,8 @@ export interface OrderView {
   id: string
   code: string
   status: OrderStatus
-  conversationId: string
+  /** Null when its number was taken out of Vortomi with its conversations deleted (mockup web-54). */
+  conversationId: string | null
   contactName: string | null
   customerName: string
   fulfillment: Fulfillment
@@ -90,9 +91,14 @@ const CONFIRMABLE: OrderStatus[] = ['awaiting_payment', 'payment_review']
 /** Nothing left for a person to do. */
 const CLOSED: OrderStatus[] = ['done', 'cancelled']
 
-/** The order's conversation is one the person sees. */
-const visibleOrder = (scope: MemberScope) =>
-  sql`exists (select 1 from ${conversations} where ${conversations.tenantId} = ${orders.tenantId} and ${conversations.id} = ${orders.conversationId} and ${visibleConversations(scope.member) ?? sql`true`})`
+/**
+ * The order's conversation is one the person sees. Admins see every order of the company, those left
+ * without a chat too (their number was taken out with its conversations deleted, mockup web-54).
+ */
+const visibleOrder = (scope: MemberScope) => {
+  const seen = visibleConversations(scope.member)
+  return seen && sql`exists (select 1 from ${conversations} where ${conversations.tenantId} = ${orders.tenantId} and ${conversations.id} = ${orders.conversationId} and ${seen})`
+}
 
 /** Orders of a company: placed by the agent, read and moved along by the team. */
 export class OrderService {
@@ -182,8 +188,9 @@ export class OrderService {
         createdAt: orders.createdAt,
       })
       .from(orders)
-      .innerJoin(conversations, and(eq(conversations.tenantId, orders.tenantId), eq(conversations.id, orders.conversationId)))
-      .innerJoin(contacts, and(eq(contacts.tenantId, conversations.tenantId), eq(contacts.id, conversations.contactId)))
+      // Left: an order without its chat is listed too (to admins: an agent's filter needs the chat).
+      .leftJoin(conversations, and(eq(conversations.tenantId, orders.tenantId), eq(conversations.id, orders.conversationId)))
+      .leftJoin(contacts, and(eq(contacts.tenantId, conversations.tenantId), eq(contacts.id, conversations.contactId)))
       .leftJoin(paymentMethods, and(eq(paymentMethods.tenantId, orders.tenantId), eq(paymentMethods.id, orders.paymentMethodId)))
       .leftJoin(users, eq(users.id, orders.confirmedBy))
       .where(
@@ -282,7 +289,8 @@ export class OrderService {
       .set({ status, updatedAt: sql`now()`, ...this.confirmedFields(scope, order.status, status) })
       .where(and(eq(orders.tenantId, scope.tenantId), eq(orders.id, orderId)))
       .returning({ conversationId: orders.conversationId })
-    if (CLOSED.includes(status) && !(await this.hasOpenOrder(scope, updated!.conversationId))) await returnToAgent(scope, updated!.conversationId)
+    const conversationId = updated!.conversationId
+    if (conversationId && CLOSED.includes(status) && !(await this.hasOpenOrder(scope, conversationId))) await returnToAgent(scope, conversationId)
     return outcome
   }
 
@@ -321,7 +329,7 @@ export class OrderService {
    * Confirms an order still waiting for payment or its review. Null when it was confirmed already
    * (or moved on): then nobody tells the customer twice.
    */
-  async confirm(scope: MemberScope, orderId: string): Promise<({ conversationId: string; code: string; customerName: string } & SaleOutcome) | null> {
+  async confirm(scope: MemberScope, orderId: string): Promise<({ conversationId: string | null; code: string; customerName: string } & SaleOutcome) | null> {
     const order = await this.lock(scope, orderId)
     if (!CONFIRMABLE.includes(order.status)) return null
     const outcome = await this.moveSale(scope, order, 'confirmed')

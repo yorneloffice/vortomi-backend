@@ -14,7 +14,9 @@ export const orders = pgTable(
   {
     id: uuidIdColumn(),
     tenantId: tenantIdColumn(),
-    conversationId: uuid('conversation_id').notNull(),
+    // Null once the number it came in on was taken out of Vortomi with its conversations deleted
+    // (mockup web-54): the order stays, without its chat.
+    conversationId: uuid('conversation_id'),
     // Short code people read out ("P-7K3F9Q"), unique per company.
     code: text('code').notNull(),
     status: text('status', { enum: ORDER_STATUSES }).notNull().default('awaiting_payment'),

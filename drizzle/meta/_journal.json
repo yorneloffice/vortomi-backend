@@ -568,6 +568,13 @@
       "when": 1795546868091,
       "tag": "0080_company_exemptions",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796673816433,
+      "tag": "0081_channel_removal",
+      "breakpoints": true
     }
   ]
 }

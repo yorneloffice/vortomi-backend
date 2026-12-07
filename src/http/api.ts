@@ -77,6 +77,8 @@ import { SaleReceiptService } from '../modules/sale-receipts/sale-receipt-servic
 import { saleReceiptRoutes } from '../modules/sale-receipts/sale-receipts.routes.ts'
 import { ChannelSignupService } from '../modules/channels/channel-signup-service.ts'
 import { type SignupLaunch, channelSignupRoutes } from '../modules/channels/channel-signup.routes.ts'
+import { ChannelRemovalService } from '../modules/channels/channel-removal.ts'
+import { channelRemovalRoutes } from '../modules/channels/channel-removal.routes.ts'
 import type { BusinessTokenExchange } from '../modules/whatsapp/meta-oauth.client.ts'
 import { authenticate } from './authenticate.ts'
 import { toApiError } from './domain-errors.ts'
@@ -137,10 +139,11 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
   const businessTypes = new BusinessTypeService(db)
   await app.register(businessTypeRoutes, { types: businessTypes })
   const channelAdmin = new ChannelAdminService(db, credentials, wabaDirectory, tenantAdmin)
+  const channelRemoval = new ChannelRemovalService(db, credentials, wabaDirectory, mediaStores, app.log)
   const accounts = staffAccounts ?? new SupabaseStaffAccounts(db)
   const platformTeam = new PlatformTeamService(db, authenticatorFactors ?? new SupabaseAuthenticatorFactors(db), accounts, resetLinks)
   const companyResets = new CompanyPasswordResets(db, resetLinks, accounts)
-  await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, team: platformTeam, resets: companyResets, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs })
+  await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, removal: channelRemoval, team: platformTeam, resets: companyResets, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs })
   await app.register(platformInvitationRoutes, { team: platformTeam })
   await app.register(usageRoutes, { prefix: COMPANY, db, usage })
   await app.register(conversationRoutes, {
@@ -171,6 +174,7 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
     signup: new ChannelSignupService(db, credentials, wabaDirectory, tenantAdmin, signup?.exchange ?? null, app.log),
     launch: signup?.launch ?? null,
   })
+  await app.register(channelRemovalRoutes, { prefix: COMPANY, db, removal: channelRemoval })
   await app.register(invitationRoutes, { invitations })
   await app.register(agentRoutes, { prefix: COMPANY, db, settings: new AgentSettingsService(agent.modelReady, agent.monthlyCap) })
   await app.register(deliveryRoutes, { prefix: COMPANY, db, delivery: new DeliveryService() })

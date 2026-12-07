@@ -1,5 +1,5 @@
 import type { ChatMediaKind } from '../../db/schema/index.ts'
-import { type MediaFile, type MediaStore, MediaStoreError, type PutResult, fetchStored } from './media-store.ts'
+import { type MediaFile, type MediaStore, MediaStoreError, type PutResult, REMOVE_BATCH, fetchStored } from './media-store.ts'
 
 /** Documents larger than this stay on the phone (the user's decision, 2026-11-18). */
 export const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
@@ -37,6 +37,17 @@ export class SupabaseStore implements MediaStore {
     return fetchStored(this.fetchFn, `${this.projectUrl}/storage/v1/object/authenticated/${this.bucket}/${objectKey}`, { apikey: this.secretKey }, 'application/octet-stream')
   }
 
+  /** Storage's bulk delete: one call per batch of paths; paths already gone are skipped by Supabase. */
+  async remove(objectKeys: readonly string[]): Promise<void> {
+    for (let i = 0; i < objectKeys.length; i += REMOVE_BATCH) {
+      const response = await this.call('DELETE', `/storage/v1/object/${this.bucket}`, {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prefixes: objectKeys.slice(i, i + REMOVE_BATCH) }),
+      })
+      if (!response.ok) throw new MediaStoreError(`Supabase Storage did not delete the documents (${response.status})`)
+    }
+  }
+
   /** The private bucket is made the first time it is needed; one that already exists is fine. */
   private ensureBucket(): Promise<void> {
     this.bucketReady ??= (async () => {
@@ -54,7 +65,7 @@ export class SupabaseStore implements MediaStore {
     return this.bucketReady
   }
 
-  private async call(method: 'POST', path: string, init: { headers: Record<string, string>; body: string | Uint8Array }): Promise<Response> {
+  private async call(method: 'POST' | 'DELETE', path: string, init: { headers: Record<string, string>; body: string | Uint8Array }): Promise<Response> {
     try {
       return await this.fetchFn(`${this.projectUrl}${path}`, {
         method,

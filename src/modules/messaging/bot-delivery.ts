@@ -29,15 +29,17 @@ export interface BotDraft extends BotTarget {
 
 export async function findTarget(tx: Executor, tenantId: string, conversationId: string, answering = false): Promise<BotTarget | null> {
   const [target] = await tx
-    .select({ channelAccountId: contacts.channelAccountId, phoneNumberId: channelAccounts.phoneNumberId, to: contacts.waId, status: channelAccounts.status })
+    .select({ channelAccountId: contacts.channelAccountId, phoneNumberId: channelAccounts.phoneNumberId, to: contacts.waId, status: channelAccounts.status, statusReason: channelAccounts.statusReason })
     .from(conversations)
     .innerJoin(contacts, and(eq(contacts.tenantId, conversations.tenantId), eq(contacts.id, conversations.contactId)))
     .innerJoin(channelAccounts, and(eq(channelAccounts.tenantId, contacts.tenantId), eq(channelAccounts.id, contacts.channelAccountId)))
     .where(and(eq(conversations.tenantId, tenantId), eq(conversations.id, conversationId)))
   if (!target) return null
+  // A number taken out of Vortomi sends nothing more: its conversations are history (mockup web-54).
+  if (target.statusReason === 'removed') return null
   // An automatic answer over a disconnected number would only fail at Meta, message after message.
   if (answering && target.status === 'disconnected') return null
-  const { status: _status, ...route } = target
+  const { status: _status, statusReason: _reason, ...route } = target
   return route
 }
 

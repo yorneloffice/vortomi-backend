@@ -92,6 +92,13 @@ export class FakeWabaDirectory implements WabaDirectory {
     return Promise.resolve()
   }
 
+  readonly unsubscribed: string[] = []
+
+  unsubscribeApp(wabaId: string): Promise<void> {
+    this.unsubscribed.push(wabaId)
+    return Promise.resolve()
+  }
+
   /** Numbers that also live on the owner's WhatsApp Business app (coexistence). */
   readonly onBusinessApp = new Set<string>()
   readonly registered: { phoneNumberId: string; pin: string }[] = []

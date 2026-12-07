@@ -6,6 +6,8 @@ import { channelAccounts } from '../../db/schema/index.ts'
 export interface ChannelRoute {
   tenantId: string
   channelAccountId: string
+  /** The company took the number out of Vortomi (mockup web-54): its events are dropped. */
+  removed: boolean
 }
 
 /**
@@ -33,10 +35,10 @@ export class ChannelDirectory {
 
   async resolve(phoneNumberId: string): Promise<ChannelRoute | null> {
     const [row] = await this.db
-      .select({ tenantId: channelAccounts.tenantId, channelAccountId: channelAccounts.id })
+      .select({ tenantId: channelAccounts.tenantId, channelAccountId: channelAccounts.id, reason: channelAccounts.statusReason })
       .from(channelAccounts)
       .where(eq(channelAccounts.phoneNumberId, phoneNumberId))
       .limit(1)
-    return row ?? null
+    return row ? { tenantId: row.tenantId, channelAccountId: row.channelAccountId, removed: row.reason === 'removed' } : null
   }
 }

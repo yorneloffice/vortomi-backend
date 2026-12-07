@@ -1,6 +1,6 @@
 import { v2 as cloudinary } from 'cloudinary'
 import type { ChatMediaKind } from '../../db/schema/index.ts'
-import { type MediaFile, type MediaStore, MediaStoreError, type MediaVariant, type PutResult, fetchStored } from './media-store.ts'
+import { type MediaFile, type MediaStore, MediaStoreError, type MediaVariant, type PutResult, REMOVE_BATCH, fetchStored } from './media-store.ts'
 
 /** Account details read from CLOUDINARY_URL ("cloudinary://<key>:<secret>@<cloud>"). */
 export interface CloudinaryAccount {
@@ -67,5 +67,17 @@ export class CloudinaryStore implements MediaStore {
           : cloudinary.url(objectKey, { ...delivery, resource_type: 'image' })
     const fallback = kind === 'image' ? 'image/webp' : kind === 'audio' ? 'audio/mpeg' : 'image/webp'
     return fetchStored(this.fetchFn, url, {}, fallback)
+  }
+
+  async remove(objectKeys: readonly string[], kind: ChatMediaKind): Promise<void> {
+    if (kind === 'document') throw new MediaStoreError('Documents go to Supabase Storage')
+    // The eager copies (chat thumbnail, viewer copy, MP3) go with their original.
+    for (let i = 0; i < objectKeys.length; i += REMOVE_BATCH) {
+      try {
+        await cloudinary.api.delete_resources([...objectKeys.slice(i, i + REMOVE_BATCH)], { type: 'authenticated', resource_type: kind === 'audio' ? 'video' : 'image' })
+      } catch (error) {
+        throw new MediaStoreError(`Cloudinary did not delete the files (${error instanceof Error ? error.name : 'unknown'})`)
+      }
+    }
   }
 }

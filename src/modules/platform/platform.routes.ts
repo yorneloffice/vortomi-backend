@@ -30,6 +30,7 @@ import type { PlatformAlertService } from './platform-alert-service.ts'
 import { TenantInsightService } from './tenant-insights.ts'
 import { tenantInsightRoutes } from './tenant-insights.routes.ts'
 import { trackConsoleActivity } from './console-activity.ts'
+import { type ChannelRemovalService, removalInput } from '../channels/channel-removal.ts'
 import type { CompanyPasswordResets } from '../password-reset/company-password-resets.ts'
 
 export interface PlatformRoutesOptions {
@@ -39,6 +40,8 @@ export interface PlatformRoutesOptions {
   usage: UsageService
   types: BusinessTypeService
   channels: ChannelAdminService
+  /** Taking a number out of Vortomi for a company (mockup web-54). */
+  removal: ChannelRemovalService
   team: PlatformTeamService
   alerts: PlatformAlertService
   /** Password links for a company's people, and handing a company to a new owner (mockup web-30). */
@@ -63,7 +66,7 @@ const sinceQuery = z.object({ since: z.iso.datetime({ offset: true }) })
  * session signed in with the second factor (documentations/04, D12): this console
  * reaches every company, so a stolen password alone must not open it.
  */
-export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app, { directory, tenants, db, usage, types, channels, team, alerts, resets, agentCap = 1000, bcv, paymentProofs }, done) => {
+export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app, { directory, tenants, db, usage, types, channels, removal, team, alerts, resets, agentCap = 1000, bcv, paymentProofs }, done) => {
   app.addHook('preHandler', async (request) => {
     const identity = identityOf(request)
     const account = await directory.findAccount(identity.userId)
@@ -144,6 +147,11 @@ export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app
   app.post('/tenants/:tenantId/channels/:channelId/refresh', (request) => {
     const { tenantId, channelId } = parseInput(channelParams, request.params)
     return channels.refresh(tenantId, channelId)
+  })
+  // The same window as in the company's Canales y equipo (mockup web-54), for a company that asks us.
+  app.post('/tenants/:tenantId/channels/:channelId/disconnect', (request) => {
+    const { tenantId, channelId } = parseInput(channelParams, request.params)
+    return removal.remove(tenantId, channelId, parseInput(removalInput, request.body), identityOf(request).userId)
   })
 
   app.get('/tenants/:tenantId/inbound', (request) =>

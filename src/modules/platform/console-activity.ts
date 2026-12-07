@@ -20,6 +20,7 @@ const ACTIONS: Record<string, Resolve> = {
   'POST /tenants/:tenantId/channels': 'channel.connected',
   'PUT /tenants/:tenantId/channels/:channelId': 'channel.replaced',
   'POST /tenants/:tenantId/channels/:channelId/refresh': 'channel.refreshed',
+  'POST /tenants/:tenantId/channels/:channelId/disconnect': 'channel.removed',
   'POST /tenants/:tenantId/invitations': 'tenant.admin_invited',
   'POST /tenants/:tenantId/owner-invitation': 'tenant.owner_invited',
   'POST /tenants/:tenantId/invitations/:invitationId/renew': 'tenant.invitation_renewed',

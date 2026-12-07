@@ -5,10 +5,8 @@
 import { and, eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { ChatMediaKind } from '../../src/db/schema/index.ts'
 import { messageMedia, messages } from '../../src/db/schema/index.ts'
 import { MediaArchiver, type MediaStores } from '../../src/modules/chat-media/media-archiver.ts'
-import type { MediaFile, MediaStore, MediaVariant } from '../../src/modules/chat-media/media-store.ts'
 import { IngestService } from '../../src/modules/conversations/ingest.service.ts'
 import { withTenant } from '../../src/modules/tenancy/tenant-scope.ts'
 import { type DownloadedMedia, type MediaDownloader, MediaTooLargeError } from '../../src/modules/whatsapp/cloud-api.client.ts'
@@ -16,6 +14,7 @@ import type { InboundMessageEvent } from '../../src/modules/whatsapp/events.ts'
 import { buildTestApp, silentLog, testCredentials } from '../helpers/app.ts'
 import { bearer, seedAssignees, seedMembership, seedUser } from '../helpers/auth.ts'
 import { dbError } from '../helpers/db-error.ts'
+import { FakeMediaStore } from '../helpers/media-store.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
 
@@ -31,28 +30,13 @@ class FakeMeta implements MediaDownloader {
   }
 }
 
-/** A store in memory: what was put, and which copy was read. */
-class FakeStore implements MediaStore {
-  readonly kept = new Map<string, { kind: ChatMediaKind; file: MediaFile }>()
-  readonly reads: MediaVariant[] = []
-  put(key: string, kind: ChatMediaKind, file: MediaFile) {
-    this.kept.set(`obj/${key}`, { kind, file })
-    return Promise.resolve({ objectKey: `obj/${key}`, sizeBytes: file.bytes.length })
-  }
-  get(objectKey: string, _kind: ChatMediaKind, variant: MediaVariant) {
-    this.reads.push(variant)
-    const kept = this.kept.get(objectKey)
-    return kept ? Promise.resolve(kept.file) : Promise.reject(new Error('missing'))
-  }
-}
-
 let t: TestDatabase
 let a: SeededTenant
 let b: SeededTenant
 let app: FastifyInstance
 const meta = new FakeMeta()
-const cloudinary = new FakeStore()
-const supabase = new FakeStore()
+const cloudinary = new FakeMediaStore()
+const supabase = new FakeMediaStore()
 const stores: MediaStores = { cloudinary, supabase }
 // Rows are stamped with the real time: the archiver's clock is set just after they are made.
 let clock = new Date()
