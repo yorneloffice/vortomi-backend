@@ -16,7 +16,7 @@ import { parseWebhookPayload } from '../../src/modules/whatsapp/webhook-parser.t
 import { FakeRegistry, FakeSender, buildTestApp, testCredentials } from '../helpers/app.ts'
 import { bearer, seedAssignees, seedMembership, seedUser } from '../helpers/auth.ts'
 import { dbError } from '../helpers/db-error.ts'
-import { templateStatusWebhook } from '../helpers/meta-payloads.ts'
+import { templateCategoryWebhook, templateStatusWebhook } from '../helpers/meta-payloads.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
 
@@ -78,33 +78,66 @@ const deliverWebhook = async (payload: object) => {
   for (const event of parseWebhookPayload(payload).events) await router.handle(event)
 }
 const templates = async (userId = who.laura, tenantId = a.tenantId) =>
-  (await call(userId, 'GET', '/templates', undefined, tenantId)).json<{ items: { id: string; name: string; status: string; rejectionReason: string | null }[] }>().items
+  (await call(userId, 'GET', '/templates', undefined, tenantId)).json<{ items: Listed[] }>().items
+type Listed = {
+  id: string
+  name: string
+  displayName: string | null
+  status: string
+  rejectionReason: string | null
+  metaCategory: string | null
+  pendingCategory: string | null
+  pendingCategoryAt: string | null
+  approvedAt: string | null
+}
 
 let templateId: string
 
 describe('submitting a template', () => {
-  it('an admin submits it to Meta with its examples; it waits for review', async () => {
-    const response = await call(who.laura, 'POST', '/templates', { name: 'order_shipped', category: 'utility', body, bodyExample: ['Ana', '1043'] })
+  it('an admin names it in plain words; Vortomi builds the name Meta needs and proposes the type', async () => {
+    const response = await call(who.laura, 'POST', '/templates', { displayName: 'Order shipped', purpose: 'notice', body, bodyExample: ['Ana', '1043'] })
     expect(response.statusCode).toBe(201)
     templateId = response.json<{ id: string }>().id
-    expect(response.json()).toMatchObject({ status: 'pending', language: 'es', wabaId: a.wabaId, submitError: null })
+    expect(response.json()).toMatchObject({
+      status: 'pending',
+      language: 'es',
+      wabaId: a.wabaId,
+      submitError: null,
+      name: 'order_shipped',
+      displayName: 'Order shipped',
+      category: 'utility',
+      metaCategory: 'utility',
+    })
     expect(registry.submitted).toEqual([
       expect.objectContaining({ wabaId: a.wabaId, accessToken: 'EAAG-token-a', name: 'order_shipped', category: 'utility', bodyExample: ['Ana', '1043'] }),
     ])
   })
 
-  it('agents cannot, examples must match the parameters, names are unique', async () => {
-    expect((await call(who.carlos, 'POST', '/templates', { name: 'x', category: 'utility', body: 'Hola' })).json()).toEqual({ error: 'admin_required' })
-    expect((await call(who.laura, 'POST', '/templates', { name: 'y', category: 'utility', body, bodyExample: ['Ana'] })).json()).toEqual({
+  it('a taken name gets a number; accents and symbols never reach Meta', async () => {
+    const again = await call(who.laura, 'POST', '/templates', { displayName: 'Order  shipped!', purpose: 'notice', body, bodyExample: ['A', 'B'] })
+    expect(again.json()).toMatchObject({ name: 'order_shipped_2', displayName: 'Order  shipped!' })
+    const accents = await call(who.laura, 'POST', '/templates', { displayName: 'Promoción del día Nº1', purpose: 'promotion', body: 'Oferta' })
+    expect(accents.json()).toMatchObject({ name: 'promocion_del_dia_n_1', category: 'marketing' })
+  })
+
+  it('the type Meta assigns on creation is the one stored, not the one proposed', async () => {
+    registry.assign = 'marketing'
+    const response = await call(who.laura, 'POST', '/templates', { displayName: 'Recordatorio', purpose: 'notice', body: 'Te esperamos' })
+    registry.assign = null
+    expect(response.json()).toMatchObject({ category: 'utility', metaCategory: 'marketing' })
+  })
+
+  it('agents cannot, examples must match the parameters, the purpose is required', async () => {
+    expect((await call(who.carlos, 'POST', '/templates', { displayName: 'x', purpose: 'notice', body: 'Hola' })).json()).toEqual({ error: 'admin_required' })
+    expect((await call(who.laura, 'POST', '/templates', { displayName: 'y', purpose: 'notice', body, bodyExample: ['Ana'] })).json()).toEqual({
       error: 'invalid_template',
     })
-    expect((await call(who.laura, 'POST', '/templates', { name: 'order_shipped', category: 'utility', body, bodyExample: ['A', 'B'] })).json()).toEqual({
-      error: 'template_exists',
-    })
+    expect((await call(who.laura, 'POST', '/templates', { displayName: 'z', body: 'Hola' })).statusCode).toBe(400)
+    expect((await call(who.laura, 'POST', '/templates', { displayName: 'z', purpose: 'utility', body: 'Hola' })).statusCode).toBe(400)
   })
 
   it('a company without credentials keeps it as a draft with the reason', async () => {
-    const response = await call(who.pedro, 'POST', '/templates', { name: 'promo', category: 'marketing', body: 'Oferta' }, b.tenantId)
+    const response = await call(who.pedro, 'POST', '/templates', { displayName: 'Promo', purpose: 'promotion', body: 'Oferta' }, b.tenantId)
     expect(response.json()).toMatchObject({ status: 'draft', submitError: 'no_credentials' })
   })
 })
@@ -116,8 +149,38 @@ describe("Meta's verdict", () => {
   })
 
   it('approval arrives by webhook and is matched by Meta id', async () => {
-    await deliverWebhook(templateStatusWebhook(a.wabaId, { event: 'APPROVED', message_template_id: 9_000_001, reason: 'NONE' }))
-    expect((await templates(who.carlos)).find((tpl) => tpl.id === templateId)?.status).toBe('approved')
+    await deliverWebhook(templateStatusWebhook(a.wabaId, { event: 'APPROVED', message_template_id: 9_000_001, reason: 'NONE', message_template_category: 'UTILITY' }))
+    const approved = (await templates(who.carlos)).find((tpl) => tpl.id === templateId)
+    expect(approved).toMatchObject({ status: 'approved', metaCategory: 'utility' })
+    expect(approved?.approvedAt).not.toBeNull()
+  })
+
+  it('an unknown type in the verdict is ignored, the verdict is not', async () => {
+    await deliverWebhook(templateStatusWebhook(a.wabaId, { event: 'APPROVED', message_template_id: 9_000_001, message_template_category: 'SOMETHING_NEW' }))
+    expect((await templates()).find((tpl) => tpl.id === templateId)).toMatchObject({ status: 'approved', metaCategory: 'utility' })
+  })
+})
+
+describe("Meta's type changes", () => {
+  const categoryWebhook = templateCategoryWebhook
+  const listed = async () => (await templates()).find((tpl) => tpl.id === templateId)!
+
+  it('a notice of a future change is kept apart; the price does not change yet', async () => {
+    const at = Math.floor(Date.now() / 1000) + 7 * 86_400
+    await deliverWebhook(
+      categoryWebhook(a.wabaId, { message_template_id: 9_000_001, new_category: 'UTILITY', correct_category: 'MARKETING', category_update_timestamp: at }),
+    )
+    expect(await listed()).toMatchObject({ metaCategory: 'utility', pendingCategory: 'marketing', pendingCategoryAt: new Date(at * 1000).toISOString() })
+  })
+
+  it('another company account never changes it', async () => {
+    await deliverWebhook(categoryWebhook(b.wabaId, { message_template_id: 9_000_001, new_category: 'AUTHENTICATION' }))
+    expect((await listed()).metaCategory).toBe('utility')
+  })
+
+  it('the applied change replaces the type and clears the notice', async () => {
+    await deliverWebhook(categoryWebhook(a.wabaId, { message_template_id: 9_000_001, previous_category: 'UTILITY', new_category: 'MARKETING' }))
+    expect(await listed()).toMatchObject({ metaCategory: 'marketing', pendingCategory: null, pendingCategoryAt: null })
   })
 })
 

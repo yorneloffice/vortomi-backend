@@ -20,6 +20,7 @@ import { conversationRoutes } from '../modules/conversations/conversations.route
 import { chatMediaRoutes } from '../modules/chat-media/chat-media.routes.ts'
 import type { MediaStores } from '../modules/chat-media/media-archiver.ts'
 import { OutboundService } from '../modules/messaging/outbound.service.ts'
+import { StartConversationService } from '../modules/messaging/start-conversation.service.ts'
 import { CategoryService } from '../modules/inventory/category-service.ts'
 import { InventoryService } from '../modules/inventory/inventory-service.ts'
 import { VariantTypeService } from '../modules/inventory/variant-type-service.ts'
@@ -150,12 +151,14 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
   await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, removal: channelRemoval, team: platformTeam, resets: companyResets, emails: memberEmails, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs })
   await app.register(platformInvitationRoutes, { team: platformTeam })
   await app.register(usageRoutes, { prefix: COMPANY, db, usage })
+  const outbound = new OutboundService(db, conversationQueries, credentials, sender)
   await app.register(conversationRoutes, {
     prefix: `${COMPANY}/conversations`,
     db,
     queries: conversationQueries,
     commands: new ConversationCommands(conversationQueries),
-    outbound: new OutboundService(db, conversationQueries, credentials, sender),
+    outbound,
+    starter: new StartConversationService(db, conversationQueries, outbound),
   })
   await app.register(chatMediaRoutes, { prefix: `${COMPANY}/conversations`, db, queries: conversationQueries, stores: mediaStores })
   const customFields = new CustomFieldService()

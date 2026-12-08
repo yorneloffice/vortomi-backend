@@ -53,6 +53,8 @@ import { ReceiptAlreadyIssuedError, SaleReceiptNotFoundError } from '../modules/
 import { PaymentMethodNotFoundError, PaymentMethodOrderError } from '../modules/payment-methods/payment-method-service.ts'
 import { PlanInUseError, PlanNotFoundError } from '../modules/platform/platform-plans.ts'
 import { ConcurrentSendError, ServiceWindowClosedError, TemplateNotUsableError } from '../modules/messaging/outbound.service.ts'
+import { InvalidPhoneError } from '../modules/messaging/phone-number.ts'
+import { ConversationTakenError } from '../modules/messaging/start-conversation.service.ts'
 import { InvalidTemplateError } from '../modules/templates/template-body.ts'
 import { TemplateAdminRequiredError } from '../modules/templates/template-service.ts'
 import { StageNotFoundError } from '../modules/workspace/pipeline-service.ts'
@@ -147,6 +149,8 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
   [TemplateNotUsableError, 422, 'template_not_usable'],
   [InvalidTemplateError, 422, 'invalid_template'],
   [ConcurrentSendError, 409, 'send_in_progress'],
+  [InvalidPhoneError, 422, 'invalid_phone'],
+  [ConversationTakenError, 409, 'conversation_taken'],
 ]
 
 /** Constraint violations the client can act on, by constraint name. */

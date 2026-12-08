@@ -17,9 +17,20 @@ export const messageTemplates = pgTable(
     wabaId: text('waba_id').notNull(),
     // Assigned by Meta when it accepts the submission.
     metaTemplateId: text('meta_template_id'),
+    // Meta's technical name (lower case, digits, underscores), built by Vortomi from display_name.
     name: text('name').notNull(),
+    // The name the company typed ("Aviso de pedido"); null for templates made before it existed.
+    displayName: text('display_name'),
     language: text('language').notNull(),
+    // The type the company proposed when creating it ("¿Para qué es este mensaje?"). Meta requires
+    // one, but it is not what Meta charges: see meta_category.
     category: text('category', { enum: TEMPLATE_CATEGORIES }).notNull(),
+    // The type Meta assigned (create answer, approval webhook, category updates): what each message costs.
+    metaCategory: text('meta_category', { enum: TEMPLATE_CATEGORIES }),
+    // A change Meta announced and has not applied yet (template_category_update notice).
+    pendingCategory: text('pending_category', { enum: TEMPLATE_CATEGORIES }),
+    pendingCategoryAt: timestamptz('pending_category_at'),
+    approvedAt: timestamptz('approved_at'),
     status: text('status', { enum: TEMPLATE_STATUSES }).notNull().default('draft'),
     rejectionReason: text('rejection_reason'),
     // Why the submission never reached Meta's review (credentials, rejected request).
@@ -39,6 +50,9 @@ export const messageTemplates = pgTable(
     check('message_templates_language_check', sql`${t.language} ~ '^[a-z]{2,3}(_[A-Z]{2})?$'`),
     check('message_templates_body_check', sql`length(${t.body}) between 1 and 1024`),
     check('message_templates_category_check', oneOf(t.category, TEMPLATE_CATEGORIES)),
+    check('message_templates_meta_category_check', sql`${t.metaCategory} is null or ${oneOf(t.metaCategory, TEMPLATE_CATEGORIES)}`),
+    check('message_templates_pending_category_check', sql`${t.pendingCategory} is null or ${oneOf(t.pendingCategory, TEMPLATE_CATEGORIES)}`),
+    check('message_templates_display_name_check', sql`${t.displayName} is null or length(${t.displayName}) between 1 and 60`),
     check('message_templates_status_check', oneOf(t.status, TEMPLATE_STATUSES)),
   ],
 )

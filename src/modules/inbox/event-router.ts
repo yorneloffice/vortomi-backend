@@ -7,7 +7,7 @@ import type { AutoResponder } from '../messaging/auto-responder.ts'
 import type { TemplateService } from '../templates/template-service.ts'
 import type { ChannelDirectory } from '../tenancy/channel-directory.ts'
 import { withTenant } from '../tenancy/tenant-scope.ts'
-import type { AccountUpdateEvent, NumberEvent, TemplateStatusEvent, WhatsAppEvent } from '../whatsapp/events.ts'
+import type { AccountUpdateEvent, NumberEvent, TemplateCategoryEvent, TemplateStatusEvent, WhatsAppEvent } from '../whatsapp/events.ts'
 import type { EventOutcome, WhatsAppEventHandler } from './webhook-processor.ts'
 
 /**
@@ -22,7 +22,7 @@ export class EventRouter implements WhatsAppEventHandler {
     private readonly channels: ChannelDirectory,
     private readonly ingest: IngestService,
     private readonly statuses: MessageStatusService,
-    private readonly templates: Pick<TemplateService, 'applyStatus'>,
+    private readonly templates: Pick<TemplateService, 'applyStatus' | 'applyCategory'>,
     // Optional so tests about routing need no Meta double; main.ts always passes it.
     private readonly autoReply: Pick<AutoResponder, 'afterInbound'> | null = null,
     // What the owner does on the WhatsApp Business app of a coexistence number.
@@ -32,7 +32,7 @@ export class EventRouter implements WhatsAppEventHandler {
   ) {}
 
   handle(event: WhatsAppEvent): Promise<EventOutcome> {
-    if (event.kind === 'template_status') return this.handleTemplate(event)
+    if (event.kind === 'template_status' || event.kind === 'template_category') return this.handleTemplate(event)
     if (event.kind === 'account_update') return this.handleAccount(event)
     return this.handleNumberEvent(event)
   }
@@ -86,10 +86,12 @@ export class EventRouter implements WhatsAppEventHandler {
     return 'handled'
   }
 
-  private async handleTemplate(event: TemplateStatusEvent): Promise<EventOutcome> {
+  private async handleTemplate(event: TemplateStatusEvent | TemplateCategoryEvent): Promise<EventOutcome> {
     const tenantId = await this.channels.resolveWaba(event.wabaId)
     if (!tenantId) return 'unroutable'
-    await withTenant(this.db, tenantId, (scope) => this.templates.applyStatus(scope, event))
+    await withTenant(this.db, tenantId, (scope) =>
+      event.kind === 'template_status' ? this.templates.applyStatus(scope, event) : this.templates.applyCategory(scope, event),
+    )
     return 'handled'
   }
 }

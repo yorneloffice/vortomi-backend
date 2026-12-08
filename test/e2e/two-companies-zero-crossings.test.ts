@@ -43,7 +43,7 @@ beforeAll(async () => {
   t = await createTestDatabase()
   ;({ a, b } = await seedTwoTenants(t.db))
   const repository = new WebhookEventRepository(t.db)
-  const router = new EventRouter(t.db, new ChannelDirectory(t.db), new IngestService(), new MessageStatusService(), { applyStatus: () => Promise.resolve() })
+  const router = new EventRouter(t.db, new ChannelDirectory(t.db), new IngestService(), new MessageStatusService(), { applyStatus: () => Promise.resolve(), applyCategory: () => Promise.resolve() })
   const processor = new WebhookProcessor(repository, parseWebhookPayload, router, silentLog)
   queue = new SerialQueue((id) => processor.process(id), () => undefined)
   const inbox = new WebhookInbox(repository, queue, { maxAttempts: 5, sweepGraceMs: 0, sweepBatchSize: 50 })

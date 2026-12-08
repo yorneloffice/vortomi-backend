@@ -1,7 +1,7 @@
 import type { ParseResult, StatusUpdateEvent } from './events.ts'
 import { fromUnixSeconds, isDeliveryStatus, toContent } from './message-content.ts'
 import { parseContactSync, parseEchoes, parseHistory, parseHistoryMedia } from './owner-app-parser.ts'
-import { accountUpdateSchema, contactSchema, envelopeSchema, messageSchema, statusSchema, templateStatusSchema } from './payload.schema.ts'
+import { accountUpdateSchema, contactSchema, envelopeSchema, messageSchema, statusSchema, templateCategorySchema, templateStatusSchema } from './payload.schema.ts'
 
 /** Fields about a number (routed by its phone_number_id); others are ignored. */
 const NUMBER_FIELDS = new Set(['messages', 'smb_message_echoes', 'history', 'smb_app_state_sync'])
@@ -36,6 +36,25 @@ export function parseWebhookPayload(payload: unknown): ParseResult {
           metaTemplateId: template.data.message_template_id,
           event: template.data.event.toUpperCase(),
           reason: reason && reason !== 'NONE' ? reason : null,
+          category: template.data.message_template_category ?? null,
+        })
+        continue
+      }
+      if (change.field === 'template_category_update') {
+        const update = templateCategorySchema.safeParse(change.value)
+        if (!entry.id || !/^\d+$/.test(entry.id) || !update.success) {
+          result.skipped.push('invalid_template_category')
+          continue
+        }
+        const { message_template_id: metaTemplateId, new_category: current, correct_category: future, category_update_timestamp: at } = update.data
+        // A notice names the future type and its date; the change itself only the new type.
+        const notice = future !== undefined && at !== undefined
+        result.events.push({
+          kind: 'template_category',
+          wabaId: entry.id,
+          metaTemplateId,
+          category: notice ? future : current,
+          effectiveAt: notice ? fromUnixSeconds(String(at)) : null,
         })
         continue
       }

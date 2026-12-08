@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { eventIdOf, routingKeyOf } from '../../src/modules/whatsapp/events.ts'
 import { parseWebhookPayload } from '../../src/modules/whatsapp/webhook-parser.ts'
-import { PHONE_A, PHONE_B, change, statusChange, templateStatusWebhook, textChange, unix, webhook } from '../helpers/meta-payloads.ts'
+import { PHONE_A, PHONE_B, change, statusChange, templateCategoryWebhook, templateStatusWebhook, textChange, unix, webhook } from '../helpers/meta-payloads.ts'
 
 describe('parseWebhookPayload', () => {
   it('tags every event with the number it arrived on', () => {
@@ -58,7 +58,7 @@ describe('template status webhooks', () => {
       message_template_category: 'UTILITY',
     })
     expect(parseWebhookPayload(payload)).toEqual({
-      events: [{ kind: 'template_status', wabaId: '102290129340398', metaTemplateId: '1689556908129832', event: 'APPROVED', reason: null }],
+      events: [{ kind: 'template_status', wabaId: '102290129340398', metaTemplateId: '1689556908129832', event: 'APPROVED', reason: null, category: 'utility' }],
       skipped: [],
     })
   })
@@ -77,6 +77,34 @@ describe('template status webhooks', () => {
     expect(parseWebhookPayload(templateStatusWebhook("1' or 1=1", { event: 'APPROVED', message_template_id: 1 })).skipped).toEqual([
       'invalid_template_status',
     ])
+  })
+})
+
+describe('template category webhooks', () => {
+  it('a notice carries the future type and the date it applies', () => {
+    const payload = templateCategoryWebhook('102290129340398', {
+      message_template_id: 806312974732579,
+      message_template_name: 'welcome_template',
+      message_template_language: 'en-US',
+      new_category: 'UTILITY',
+      correct_category: 'MARKETING',
+      category_update_timestamp: 1_739_000_000,
+    })
+    expect(parseWebhookPayload(payload).events).toEqual([
+      { kind: 'template_category', wabaId: '102290129340398', metaTemplateId: '806312974732579', category: 'marketing', effectiveAt: new Date(1_739_000_000_000) },
+    ])
+  })
+
+  it('the applied change carries only the new type', () => {
+    const payload = templateCategoryWebhook('102290129340398', { message_template_id: 806312974732579, previous_category: 'UTILITY', new_category: 'MARKETING' })
+    expect(parseWebhookPayload(payload).events).toEqual([
+      { kind: 'template_category', wabaId: '102290129340398', metaTemplateId: '806312974732579', category: 'marketing', effectiveAt: null },
+    ])
+  })
+
+  it('skips an unknown type or a bad account id', () => {
+    expect(parseWebhookPayload(templateCategoryWebhook('1', { message_template_id: 1, new_category: 'SOMETHING' })).skipped).toEqual(['invalid_template_category'])
+    expect(parseWebhookPayload(templateCategoryWebhook('x', { message_template_id: 1, new_category: 'UTILITY' })).skipped).toEqual(['invalid_template_category'])
   })
 })
 

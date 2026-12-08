@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { TemplateCategory } from '../../db/schema/enums.ts'
+import { metaCategorySchema } from './payload.schema.ts'
 
 interface Credentials {
   accessToken: string
@@ -32,7 +34,7 @@ export interface TemplateSubmission extends Credentials {
   wabaId: string
   name: string
   language: string
-  category: 'utility' | 'marketing' | 'authentication'
+  category: TemplateCategory
   body: string
   bodyExample: string[]
 }
@@ -119,9 +121,16 @@ export interface SubscriptionReader {
   subscribedApps(wabaId: string, accessToken: string): Promise<MetaApp[]>
 }
 
+/** Meta's answer to a new template. category: the type Meta assigned (may differ from the one proposed). */
+export interface SubmittedTemplate {
+  metaTemplateId: string
+  status: string
+  category: TemplateCategory | null
+}
+
 /** Port for managing templates in a WhatsApp Business Account. */
 export interface TemplateRegistry {
-  submitTemplate(submission: TemplateSubmission): Promise<{ metaTemplateId: string; status: string }>
+  submitTemplate(submission: TemplateSubmission): Promise<SubmittedTemplate>
 }
 
 export class WhatsAppApiError extends Error {
@@ -136,7 +145,7 @@ export class WhatsAppApiError extends Error {
 }
 
 const sendResponseSchema = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) })
-const submitResponseSchema = z.object({ id: z.string().min(1), status: z.string() })
+const submitResponseSchema = z.object({ id: z.string().min(1), status: z.string(), category: metaCategorySchema.optional().catch(undefined) })
 const errorResponseSchema = z.object({
   error: z.object({ message: z.string().optional(), code: z.number().optional() }),
 })
@@ -242,7 +251,7 @@ export class CloudApiClient implements WhatsAppSender, TypingIndicator, MediaDow
     return { bytes, mimeType: parsed.data.mime_type }
   }
 
-  async submitTemplate(submission: TemplateSubmission): Promise<{ metaTemplateId: string; status: string }> {
+  async submitTemplate(submission: TemplateSubmission): Promise<SubmittedTemplate> {
     const { wabaId, accessToken, name, language, category, body, bodyExample } = submission
     const json = await this.post(`${wabaId}/message_templates`, accessToken, {
       name,
@@ -252,7 +261,7 @@ export class CloudApiClient implements WhatsAppSender, TypingIndicator, MediaDow
     })
     const parsed = submitResponseSchema.safeParse(json)
     if (!parsed.success) throw new WhatsAppApiError('Cloud API returned no template id', null, null)
-    return { metaTemplateId: parsed.data.id, status: parsed.data.status }
+    return { metaTemplateId: parsed.data.id, status: parsed.data.status, category: parsed.data.category ?? null }
   }
 
   async listNumbers(wabaId: string, accessToken: string): Promise<WabaNumber[]> {

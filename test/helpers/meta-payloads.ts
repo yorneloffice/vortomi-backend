@@ -52,3 +52,8 @@ export function statusChange(phoneNumberId: string, id: string, status: string, 
 export function templateStatusWebhook(wabaId: string, value: object): object {
   return { object: 'whatsapp_business_account', entry: [{ id: wabaId, time: unix(new Date()), changes: [{ field: 'message_template_status_update', value }] }] }
 }
+
+/** template_category_update: Meta changed, or announced it will change, the type of a template. */
+export function templateCategoryWebhook(wabaId: string, value: object): object {
+  return { object: 'whatsapp_business_account', entry: [{ id: wabaId, time: unix(new Date()), changes: [{ field: 'template_category_update', value }] }] }
+}

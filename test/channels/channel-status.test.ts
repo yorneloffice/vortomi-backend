@@ -64,7 +64,7 @@ const event = (over: Partial<AccountUpdateEvent>): AccountUpdateEvent => ({
 beforeAll(async () => {
   t = await createTestDatabase()
   ;({ a, b } = await seedTwoTenants(t.db))
-  router = new EventRouter(t.db, new ChannelDirectory(t.db), new IngestService(), new MessageStatusService(), { applyStatus: () => Promise.resolve() })
+  router = new EventRouter(t.db, new ChannelDirectory(t.db), new IngestService(), new MessageStatusService(), { applyStatus: () => Promise.resolve(), applyCategory: () => Promise.resolve() })
 })
 afterAll(async () => {
   await t.close()

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { TEMPLATE_CATEGORIES } from '../../db/schema/enums.ts'
 
 /**
  * Zod shapes for the parts of Meta's webhook we read. Each message and status
@@ -88,11 +89,32 @@ export const accountUpdateSchema = z
   })
   .loose()
 
+// A number in Meta's JSON; kept as text, it is an id, not a quantity.
+const templateIdSchema = z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String)
+
+/** Meta writes template types in upper case (MARKETING); Vortomi stores them in lower case. */
+export const metaCategorySchema = z
+  .string()
+  .transform((value) => value.toLowerCase())
+  .pipe(z.enum(TEMPLATE_CATEGORIES))
+
 /** value of a message_template_status_update change (Meta webhook reference). */
 export const templateStatusSchema = z.object({
   event: z.string().min(1),
-  // A number in Meta's JSON; kept as text, it is an id, not a quantity.
-  message_template_id: z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String),
+  message_template_id: templateIdSchema,
   reason: z.string().nullable().optional(),
   rejection_info: z.object({ reason: z.string().optional() }).optional(),
+  // An unknown or missing type is ignored, never a reason to drop the verdict.
+  message_template_category: metaCategorySchema.optional().catch(undefined),
+})
+
+/**
+ * value of a template_category_update change. Two shapes: a notice of a future change
+ * (correct_category + category_update_timestamp) and the change itself (new_category).
+ */
+export const templateCategorySchema = z.object({
+  message_template_id: templateIdSchema,
+  new_category: metaCategorySchema,
+  correct_category: metaCategorySchema.optional(),
+  category_update_timestamp: z.number().int().positive().optional(),
 })

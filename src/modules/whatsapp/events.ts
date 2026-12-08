@@ -1,4 +1,4 @@
-import type { DeliveryStatus, MessageType } from '../../db/schema/enums.ts'
+import type { DeliveryStatus, MessageType, TemplateCategory } from '../../db/schema/enums.ts'
 
 /**
  * Provider-agnostic events produced by the webhook parser. Nothing past the
@@ -43,6 +43,22 @@ export interface TemplateStatusEvent {
   event: string
   /** Why it was rejected, when Meta says. */
   reason: string | null
+  /** The type Meta charges the template as, when the event carries it. */
+  category: TemplateCategory | null
+}
+
+/**
+ * Meta changed (or announced it will change) the type of a template: what each message costs.
+ * A notice carries the date it takes effect; an applied change carries none.
+ */
+export interface TemplateCategoryEvent {
+  kind: 'template_category'
+  wabaId: string
+  metaTemplateId: string
+  /** Notice: the type from `effectiveAt` on. Applied: the type now. */
+  category: TemplateCategory
+  /** Set only for a notice of a future change. */
+  effectiveAt: Date | null
 }
 
 /** What a message holds, the same for every source: Meta's variants mapped onto one flat shape. */
@@ -129,16 +145,18 @@ export interface AccountUpdateEvent {
 /** Events about a number's messages, routed by phone_number_id. */
 export type NumberEvent = InboundMessageEvent | StatusUpdateEvent | OwnerEchoEvent | HistoryChunkEvent | HistoryMediaEvent | ContactSyncEvent
 
-export type WhatsAppEvent = NumberEvent | TemplateStatusEvent | AccountUpdateEvent
+export type WhatsAppEvent = NumberEvent | TemplateStatusEvent | TemplateCategoryEvent | AccountUpdateEvent
 
 /** What identifies an event's owner in logs and notes ("unroutable: ..."). */
 export const routingKeyOf = (event: WhatsAppEvent): string =>
-  event.kind === 'template_status' || event.kind === 'account_update' ? `waba ${event.wabaId}` : event.phoneNumberId
+  event.kind === 'template_status' || event.kind === 'template_category' || event.kind === 'account_update' ? `waba ${event.wabaId}` : event.phoneNumberId
 
 export const eventIdOf = (event: WhatsAppEvent): string => {
   switch (event.kind) {
     case 'template_status':
       return `template ${event.metaTemplateId}`
+    case 'template_category':
+      return `template category ${event.metaTemplateId}`
     case 'account_update':
       return `account ${event.event}`
     case 'history_chunk':
@@ -158,6 +176,7 @@ export type SkipReason =
   | 'invalid_envelope'
   | 'missing_phone_number_id'
   | 'invalid_template_status'
+  | 'invalid_template_category'
   | 'invalid_message'
   | 'invalid_status'
   | 'unknown_status'

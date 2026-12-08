@@ -6,6 +6,7 @@ import { asAdmin, companyOf, inCompany } from '../../http/company-scope.ts'
 import { parseInput } from '../../http/validation.ts'
 import { PAGE_SIZE, decodeCursor } from '../../shared/pagination.ts'
 import type { OutboundService } from '../messaging/outbound.service.ts'
+import { type StartConversationService, startConversationInput } from '../messaging/start-conversation.service.ts'
 import { ConversationNotFoundError, type ConversationCommands } from './conversation-commands.ts'
 import type { ConversationQueries } from './conversation-queries.ts'
 
@@ -14,6 +15,7 @@ export interface ConversationRoutesOptions {
   queries: ConversationQueries
   commands: ConversationCommands
   outbound: OutboundService
+  starter: StartConversationService
 }
 
 const limit = (fallback: number) => z.coerce.number().int().min(1).max(PAGE_SIZE.max).default(fallback)
@@ -41,7 +43,7 @@ const templateMessageBody = z.object({
 const noteBody = z.object({ body: z.string().trim().min(1).max(4000), mentionUserId: z.uuid().nullable().default(null) })
 
 /** /tenants/:tenantId/conversations: the inbox. */
-export const conversationRoutes: FastifyPluginCallback<ConversationRoutesOptions> = (app, { db, queries, commands, outbound }, done) => {
+export const conversationRoutes: FastifyPluginCallback<ConversationRoutesOptions> = (app, { db, queries, commands, outbound, starter }, done) => {
   app.get('/', (request) =>
     inCompany(db, request, (scope) => {
       const { cursor, ...filters } = parseInput(listQuery, request.query)
@@ -84,6 +86,14 @@ export const conversationRoutes: FastifyPluginCallback<ConversationRoutesOptions
     const { templateId, parameters, clientMessageId } = parseInput(templateMessageBody, request.body)
     const result = await outbound.sendTemplate({ tenantId, userId, conversationId, templateId, parameters, clientMessageId })
     return reply.code(result.outcome === 'already_sent' ? 200 : 201).send(result)
+  })
+
+  // Writing first to a customer: only with an approved template (mockup web-53). Outside
+  // inCompany for the same reason as sending: the call to Meta never runs in a transaction.
+  app.post('/start', async (request, reply) => {
+    const { tenantId, userId } = companyOf(request)
+    const result = await starter.start(tenantId, userId, parseInput(startConversationInput, request.body))
+    return reply.code(result.created ? 201 : 200).send(result)
   })
 
   app.post('/:conversationId/read', async (request, reply) => {

@@ -1,20 +1,28 @@
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Database } from '../../db/client.ts'
-import { TEMPLATE_CATEGORIES, type TemplateStatus } from '../../db/schema/enums.ts'
+import type { TemplateCategory, TemplateStatus } from '../../db/schema/enums.ts'
 import { channelAccounts, messageTemplates } from '../../db/schema/index.ts'
 import { withMember, type MemberScope } from '../access/member-scope.ts'
 import type { ChannelCredentials } from '../channels/channel-credentials.ts'
 import { type TenantScope, withTenant } from '../tenancy/tenant-scope.ts'
 import { WhatsAppApiError, type TemplateRegistry } from '../whatsapp/cloud-api.client.ts'
-import type { TemplateStatusEvent } from '../whatsapp/events.ts'
+import type { TemplateCategoryEvent, TemplateStatusEvent } from '../whatsapp/events.ts'
 import { InvalidTemplateError, parameterCount } from './template-body.ts'
+import { firstFreeName, technicalName } from './template-name.ts'
+
+/**
+ * What the company says the message is for, in its own words, and the type proposed to
+ * Meta for it. Meta decides the final type (and the price) when it reviews the template.
+ */
+export const TEMPLATE_PURPOSES = { notice: 'utility', promotion: 'marketing' } as const satisfies Record<string, TemplateCategory>
+type TemplatePurpose = keyof typeof TEMPLATE_PURPOSES
 
 export const templateInput = z.object({
-  // Meta's rule for names: lower case, digits and underscores.
-  name: z.string().regex(/^[a-z0-9_]{1,512}$/),
+  // The name people see ("Aviso de pedido"); Vortomi builds Meta's technical name from it.
+  displayName: z.string().trim().min(1).max(60),
+  purpose: z.enum(Object.keys(TEMPLATE_PURPOSES) as [TemplatePurpose, ...TemplatePurpose[]]),
   language: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/).default('es'),
-  category: z.enum(TEMPLATE_CATEGORIES),
   body: z.string().trim().min(1).max(1024),
   bodyExample: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
   // Only needed when the company has more than one WhatsApp Business Account.
@@ -38,8 +46,13 @@ const columns = {
   id: messageTemplates.id,
   wabaId: messageTemplates.wabaId,
   name: messageTemplates.name,
+  displayName: messageTemplates.displayName,
   language: messageTemplates.language,
   category: messageTemplates.category,
+  metaCategory: messageTemplates.metaCategory,
+  pendingCategory: messageTemplates.pendingCategory,
+  pendingCategoryAt: messageTemplates.pendingCategoryAt,
+  approvedAt: messageTemplates.approvedAt,
   status: messageTemplates.status,
   rejectionReason: messageTemplates.rejectionReason,
   submitError: messageTemplates.submitError,
@@ -59,12 +72,13 @@ export class TemplateService {
     private readonly registry: TemplateRegistry,
   ) {}
 
-  list(scope: MemberScope) {
-    return scope.tx
+  async list(scope: MemberScope) {
+    const rows = await scope.tx
       .select(columns)
       .from(messageTemplates)
       .where(eq(messageTemplates.tenantId, scope.tenantId))
       .orderBy(asc(messageTemplates.name), asc(messageTemplates.language))
+    return rows.map((row) => withDueChange(row, new Date()))
   }
 
   async submit(tenantId: string, userId: string, input: TemplateInput) {
@@ -73,21 +87,39 @@ export class TemplateService {
     const draft = await withMember(this.db, tenantId, userId, async (scope) => {
       if (scope.member.role !== 'admin') throw new TemplateAdminRequiredError()
       const wabaId = await this.wabaOf(scope, input.wabaId)
+      const name = await this.freeName(scope, wabaId, input.language, technicalName(input.displayName))
       const [row] = await scope.tx
         .insert(messageTemplates)
-        .values({ tenantId, wabaId, name: input.name, language: input.language, category: input.category, body: input.body, bodyExample: input.bodyExample })
-        .returning({ id: messageTemplates.id, wabaId: messageTemplates.wabaId })
+        .values({
+          tenantId,
+          wabaId,
+          name,
+          displayName: input.displayName,
+          language: input.language,
+          category: TEMPLATE_PURPOSES[input.purpose],
+          body: input.body,
+          bodyExample: input.bodyExample,
+        })
+        .returning({ id: messageTemplates.id, wabaId: messageTemplates.wabaId, name: messageTemplates.name, category: messageTemplates.category })
       return row!
     })
 
-    let outcome: { metaTemplateId: string; status: TemplateStatus } | { submitError: string }
+    let outcome: { metaTemplateId: string; status: TemplateStatus; metaCategory: TemplateCategory | null } | { submitError: string }
     try {
       const accessToken = await this.credentials.accessTokenForWaba(tenantId, draft.wabaId)
       if (!accessToken) {
         outcome = { submitError: 'no_credentials' }
       } else {
-        const answer = await this.registry.submitTemplate({ ...input, wabaId: draft.wabaId, accessToken })
-        outcome = { metaTemplateId: answer.metaTemplateId, status: META_EVENTS[answer.status.toUpperCase()] ?? 'pending' }
+        const answer = await this.registry.submitTemplate({
+          wabaId: draft.wabaId,
+          accessToken,
+          name: draft.name,
+          language: input.language,
+          category: draft.category,
+          body: input.body,
+          bodyExample: input.bodyExample,
+        })
+        outcome = { metaTemplateId: answer.metaTemplateId, status: META_EVENTS[answer.status.toUpperCase()] ?? 'pending', metaCategory: answer.category }
       }
     } catch (error) {
       outcome = { submitError: error instanceof WhatsAppApiError ? error.message.slice(0, 300) : 'unexpected_error' }
@@ -109,14 +141,41 @@ export class TemplateService {
     if (!status) return
     await scope.tx
       .update(messageTemplates)
-      .set({ status, rejectionReason: status === 'rejected' ? event.reason : null, updatedAt: sql`now()` })
+      .set({
+        status,
+        rejectionReason: status === 'rejected' ? event.reason : null,
+        ...(event.category ? { metaCategory: event.category } : {}),
+        ...(status === 'approved' ? { approvedAt: sql`now()` } : {}),
+        updatedAt: sql`now()`,
+      })
+      .where(byMetaId(scope.tenantId, event))
+  }
+
+  /** Meta changed the type of a template (what it costs), or announced when it will. */
+  async applyCategory(scope: TenantScope, event: TemplateCategoryEvent): Promise<void> {
+    const change = event.effectiveAt
+      ? { pendingCategory: event.category, pendingCategoryAt: event.effectiveAt }
+      : { metaCategory: event.category, pendingCategory: null, pendingCategoryAt: null }
+    await scope.tx
+      .update(messageTemplates)
+      .set({ ...change, updatedAt: sql`now()` })
+      .where(byMetaId(scope.tenantId, event))
+  }
+
+  /** Meta names are unique per account and language: "aviso", then "aviso_2", "aviso_3"... */
+  private async freeName(scope: MemberScope, wabaId: string, language: string, base: string): Promise<string> {
+    const rows = await scope.tx
+      .select({ name: messageTemplates.name })
+      .from(messageTemplates)
       .where(
         and(
           eq(messageTemplates.tenantId, scope.tenantId),
-          eq(messageTemplates.wabaId, event.wabaId),
-          eq(messageTemplates.metaTemplateId, event.metaTemplateId),
+          eq(messageTemplates.wabaId, wabaId),
+          eq(messageTemplates.language, language),
+          or(eq(messageTemplates.name, base), sql`starts_with(${messageTemplates.name}, ${`${base}_`})`),
         ),
       )
+    return firstFreeName(base, new Set(rows.map((row) => row.name)))
   }
 
   /** The WABA a new template goes to: the one asked for, or the company's only one. */
@@ -133,6 +192,21 @@ export class TemplateService {
     if (ids.length !== 1) throw new InvalidTemplateError('choose the WhatsApp Business Account')
     return ids[0]!
   }
+}
+
+const byMetaId = (tenantId: string, event: { wabaId: string; metaTemplateId: string }) =>
+  and(
+    eq(messageTemplates.tenantId, tenantId),
+    eq(messageTemplates.wabaId, event.wabaId),
+    eq(messageTemplates.metaTemplateId, event.metaTemplateId),
+  )
+
+type TemplateRow = { metaCategory: TemplateCategory | null; pendingCategory: TemplateCategory | null; pendingCategoryAt: Date | null }
+
+/** A change Meta announced whose date has passed already applies, even before its webhook arrives. */
+export function withDueChange<T extends TemplateRow>(row: T, now: Date): T {
+  if (!row.pendingCategory || !row.pendingCategoryAt || row.pendingCategoryAt > now) return row
+  return { ...row, metaCategory: row.pendingCategory, pendingCategory: null, pendingCategoryAt: null }
 }
 
 export class TemplateAdminRequiredError extends Error {

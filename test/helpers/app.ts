@@ -4,6 +4,7 @@ import { type AppDependencies, buildApp } from '../../src/app.ts'
 import type { AccountPasswords } from '../../src/modules/password-reset/account-passwords.ts'
 import { type AccountEmails, EmailInUseError } from '../../src/modules/account/account-emails.ts'
 import type { Database } from '../../src/db/client.ts'
+import type { TemplateCategory } from '../../src/db/schema/enums.ts'
 import { ChannelCredentials } from '../../src/modules/channels/channel-credentials.ts'
 import { CredentialCipher } from '../../src/modules/channels/credential-cipher.ts'
 import {
@@ -12,6 +13,7 @@ import {
   type NumberDetails,
   type TemplateMessage,
   type TemplateRegistry,
+  type SubmittedTemplate,
   type TemplateSubmission,
   type TextMessage,
   type WabaDirectory,
@@ -56,13 +58,21 @@ export class FakeSender implements WhatsAppSender {
   }
 }
 
-/** Stands in for Meta's template review: accepts every submission as PENDING. */
+/**
+ * Stands in for Meta's template review: accepts every submission as PENDING with the type
+ * proposed, unless a test sets `assign` (Meta re-classifying it on creation).
+ */
 export class FakeRegistry implements TemplateRegistry {
   readonly submitted: TemplateSubmission[] = []
+  assign: TemplateCategory | null = null
 
-  submitTemplate(submission: TemplateSubmission): Promise<{ metaTemplateId: string; status: string }> {
+  submitTemplate(submission: TemplateSubmission): Promise<SubmittedTemplate> {
     this.submitted.push(submission)
-    return Promise.resolve({ metaTemplateId: String(9_000_000 + this.submitted.length), status: 'PENDING' })
+    return Promise.resolve({
+      metaTemplateId: String(9_000_000 + this.submitted.length),
+      status: 'PENDING',
+      category: this.assign ?? submission.category,
+    })
   }
 }
 

@@ -35,6 +35,10 @@ export const contacts = pgTable(
     attributes: jsonb('attributes').$type<ContactAttribute[]>().notNull().default(sql`'[]'::jsonb`),
     // Opens the 24 h customer service window.
     lastInboundAt: timestamptz('last_inbound_at'),
+    // A person of the team confirmed the customer agreed to receive the company's messages (required to
+    // write first). Who is kept as a plain id: the record outlives the person leaving the company.
+    optInConfirmedAt: timestamptz('opt_in_confirmed_at'),
+    optInConfirmedBy: uuid('opt_in_confirmed_by'),
     createdAt: createdAtColumn(),
   },
   (t) => [

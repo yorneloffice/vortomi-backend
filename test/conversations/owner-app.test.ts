@@ -63,7 +63,7 @@ const messagesOf = (tenantId: string, conversationId: string) =>
 beforeAll(async () => {
   t = await createTestDatabase()
   ;({ a, b } = await seedTwoTenants(t.db))
-  router = new EventRouter(t.db, new ChannelDirectory(t.db), new IngestService(), new MessageStatusService(), { applyStatus: () => Promise.resolve() }, {
+  router = new EventRouter(t.db, new ChannelDirectory(t.db), new IngestService(), new MessageStatusService(), { applyStatus: () => Promise.resolve(), applyCategory: () => Promise.resolve() }, {
     afterInbound: (_tenantId, trigger) => {
       answered.push(trigger.waMessageId)
       return Promise.resolve()
