@@ -7,7 +7,7 @@ import { channelAccounts, channelAppChecks, channelCredentials, invitations, mem
 import type { ChannelCredentials } from '../channels/channel-credentials.ts'
 import type { InvitationService } from '../team/invitation-service.ts'
 import type { WabaDirectory } from '../whatsapp/cloud-api.client.ts'
-import { NumberNotInAccountError, fromMeta } from './channel-errors.ts'
+import { NumberNotInAccountError, NumberTakenError, fromMeta } from './channel-errors.ts'
 import { startTrial } from '../subscriptions/subscription-service.ts'
 
 export class TenantNotFoundError extends Error {
@@ -82,7 +82,8 @@ export type ChannelInput = z.infer<typeof channelInput>
 
 export const adminInvitationInput = z.object({
   name: z.string().trim().min(1).max(80),
-  email: z.email().transform((email) => email.trim().toLowerCase()),
+  // Trimmed before checking: a pasted address often brings spaces.
+  email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
 })
 
 const slugify = (text: string) =>
@@ -241,6 +242,7 @@ export class TenantAdminService {
   /**
    * The numbers of an account, whether each one is already in Vortomi (here or elsewhere), and whether
    * Meta verified the business that owns it (null: Meta did not say, and the console says so).
+   * removedHere: this company took it out keeping its history (mockup web-54); connecting it brings it back.
    */
   async lookupNumbers(tenantId: string, wabaId: string, accessToken: string) {
     await this.tenant(tenantId)
@@ -252,7 +254,7 @@ export class TenantAdminService {
     ])
     const known = numbers.length
       ? await this.db
-          .select({ phoneNumberId: channelAccounts.phoneNumberId, tenantId: channelAccounts.tenantId, tenantName: tenants.name })
+          .select({ phoneNumberId: channelAccounts.phoneNumberId, tenantId: channelAccounts.tenantId, tenantName: tenants.name, statusReason: channelAccounts.statusReason })
           .from(channelAccounts)
           .innerJoin(tenants, eq(tenants.id, channelAccounts.tenantId))
           .where(inArray(channelAccounts.phoneNumberId, numbers.map((n) => n.phoneNumberId)))
@@ -262,7 +264,9 @@ export class TenantAdminService {
       businessVerified: verification === null ? null : verification === 'verified',
       numbers: numbers.map((n) => {
         const taken = known.find((k) => k.phoneNumberId === n.phoneNumberId)
-        return { ...n, takenBy: taken && taken.tenantId !== tenantId ? taken.tenantName : null, alreadyHere: taken?.tenantId === tenantId }
+        const here = taken?.tenantId === tenantId
+        const removedHere = here && taken.statusReason === 'removed'
+        return { ...n, takenBy: taken && !here ? taken.tenantName : null, alreadyHere: here && !removedHere, removedHere }
       }),
     }
   }
@@ -271,24 +275,46 @@ export class TenantAdminService {
    * Stores the number for the company with its token (encrypted), and subscribes our app to
    * the account so its messages reach us. Meta confirms the number is in that account and gives
    * how it is shown; the typed one is not trusted. A draft moves to "awaiting the number test".
+   * Also for a company already working (mockup web-55). A number this company took out keeping its
+   * history keeps its row and comes back with its conversations, as with «Conectar con WhatsApp».
    */
   async connectChannel(tenantId: string, input: ChannelInput) {
     const tenant = await this.tenant(tenantId)
     if (await this.wabaOwner(input.wabaId, tenantId)) throw new WabaTakenError()
     const number = (await fromMeta(this.waba.listNumbers(input.wabaId, input.accessToken))).find((n) => n.phoneNumberId === input.phoneNumberId)
     if (!number) throw new NumberNotInAccountError()
-    const [channel] = await this.db
-      .insert(channelAccounts)
-      .values({ tenantId, wabaId: input.wabaId, phoneNumberId: input.phoneNumberId, displayNumber: number.displayNumber, label: input.label })
-      .returning({ id: channelAccounts.id })
-    await this.credentials.store(tenantId, channel!.id, input.accessToken)
+    const [existing] = await this.db
+      .select({ id: channelAccounts.id, tenantId: channelAccounts.tenantId, statusReason: channelAccounts.statusReason })
+      .from(channelAccounts)
+      .where(eq(channelAccounts.phoneNumberId, input.phoneNumberId))
+    // Another company's, or already working here: «Cambiar número o clave» is for a new token.
+    if (existing && (existing.tenantId !== tenantId || existing.statusReason !== 'removed')) throw new NumberTakenError()
+    const channelId = existing ? await this.revive(existing.id, input, number.displayNumber) : await this.insertChannel(tenantId, input, number.displayNumber)
+    await this.credentials.store(tenantId, channelId, input.accessToken)
     if (tenant.status === 'draft') await this.db.update(tenants).set({ status: 'awaiting_channel' }).where(eq(tenants.id, tenantId))
     // Without the subscription nothing arrives; the number is kept and the console says so.
     const subscribed = await this.waba.subscribeApp(input.wabaId, input.accessToken).then(
       () => true,
       () => false,
     )
-    return { id: channel!.id, subscribed }
+    return { id: channelId, subscribed, revived: Boolean(existing) }
+  }
+
+  private async insertChannel(tenantId: string, input: ChannelInput, displayNumber: string): Promise<string> {
+    const [channel] = await this.db
+      .insert(channelAccounts)
+      .values({ tenantId, wabaId: input.wabaId, phoneNumberId: input.phoneNumberId, displayNumber, label: input.label })
+      .returning({ id: channelAccounts.id })
+    return channel!.id
+  }
+
+  /** Back from «Desconectado por la empresa»: same row, so its conversations come back with it. */
+  private async revive(channelId: string, input: ChannelInput, displayNumber: string): Promise<string> {
+    await this.db
+      .update(channelAccounts)
+      .set({ wabaId: input.wabaId, displayNumber, label: input.label, status: 'connected', statusReason: null, statusChangedAt: sql`now()`, removedBy: null, tokenExpiresAt: null })
+      .where(eq(channelAccounts.id, channelId))
+    return channelId
   }
 
   /** The sign-up test: has a customer message reached this company since `since`? When, not what. */
@@ -301,10 +327,16 @@ export class TenantAdminService {
     return { receivedAt: row?.at ?? null }
   }
 
-  /** The company's first admin: every number, sees everything. The link comes back once. */
+  /**
+   * An admin of the company, from the sign-up or later from its page (mockup web-55): every number,
+   * sees everything. The link comes back once. Numbers taken out of Vortomi are left out.
+   */
   async inviteAdmin(tenantId: string, input: { name: string; email: string }, invitedBy: string) {
     await this.tenant(tenantId)
-    const channels = await this.db.select({ id: channelAccounts.id }).from(channelAccounts).where(eq(channelAccounts.tenantId, tenantId))
+    const channels = await this.db
+      .select({ id: channelAccounts.id })
+      .from(channelAccounts)
+      .where(and(eq(channelAccounts.tenantId, tenantId), sql`${channelAccounts.statusReason} is distinct from 'removed'`))
     return this.invitations.createIn(
       this.db,
       tenantId,

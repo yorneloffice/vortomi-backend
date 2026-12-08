@@ -32,6 +32,7 @@ import { tenantInsightRoutes } from './tenant-insights.routes.ts'
 import { trackConsoleActivity } from './console-activity.ts'
 import { type ChannelRemovalService, removalInput } from '../channels/channel-removal.ts'
 import type { CompanyPasswordResets } from '../password-reset/company-password-resets.ts'
+import { type MemberEmailService, memberEmailInput } from './member-email-service.ts'
 
 export interface PlatformRoutesOptions {
   directory: AccessDirectory
@@ -46,6 +47,8 @@ export interface PlatformRoutesOptions {
   alerts: PlatformAlertService
   /** Password links for a company's people, and handing a company to a new owner (mockup web-30). */
   resets: CompanyPasswordResets
+  /** «Cambiar correo» of a company's person (mockup web-55). */
+  emails: MemberEmailService
   /** Agent answers per company and month (env AGENT_MONTHLY_REPLY_CAP), for the companies' figures. */
   agentCap?: number
   /** The platform's BCV reader, for Vortomi's own rate (Ajustes → Tasa de cambio). */
@@ -66,7 +69,7 @@ const sinceQuery = z.object({ since: z.iso.datetime({ offset: true }) })
  * session signed in with the second factor (documentations/04, D12): this console
  * reaches every company, so a stolen password alone must not open it.
  */
-export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app, { directory, tenants, db, usage, types, channels, removal, team, alerts, resets, agentCap = 1000, bcv, paymentProofs }, done) => {
+export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app, { directory, tenants, db, usage, types, channels, removal, team, alerts, resets, emails, agentCap = 1000, bcv, paymentProofs }, done) => {
   app.addHook('preHandler', async (request) => {
     const identity = identityOf(request)
     const account = await directory.findAccount(identity.userId)
@@ -179,6 +182,11 @@ export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app
   app.post('/tenants/:tenantId/members/:userId/password-reset', async (request, reply) => {
     const { tenantId, userId } = parseInput(memberParams, request.params)
     return reply.code(201).send(await resets.issueAsConsole(identityOf(request).userId, tenantId, userId))
+  })
+  // Mockup web-55: the address a person signs in with, for every company they are in.
+  app.put('/tenants/:tenantId/members/:userId/email', (request) => {
+    const { tenantId, userId } = parseInput(memberParams, request.params)
+    return emails.change(tenantId, userId, parseInput(memberEmailInput, request.body).email)
   })
   app.put('/tenants/:tenantId/owner', async (request, reply) => {
     await resets.transferOwner(id(request.params), parseInput(ownerBody, request.body).userId)

@@ -27,6 +27,7 @@ const ACTIONS: Record<string, Resolve> = {
   'DELETE /tenants/:tenantId/invitations/:invitationId': 'tenant.invitation_revoked',
   'POST /tenants/:tenantId/members/:userId/password-reset': 'tenant.password_reset',
   'PUT /tenants/:tenantId/owner': 'tenant.owner_changed',
+  'PUT /tenants/:tenantId/members/:userId/email': 'tenant.member_email_changed',
   'POST /tenants/:tenantId/subscription': 'subscription.plan_assigned',
   'POST /tenants/:tenantId/subscription-payments/:paymentId/approve': 'subscription.payment_approved',
   'POST /tenants/:tenantId/subscription-payments/:paymentId/reject': 'subscription.payment_rejected',

@@ -17,6 +17,7 @@ import type { AuthenticatorFactors } from './modules/platform/authenticator-fact
 import { type AppSubscriptionWatch, watchingSubscriptions } from './modules/platform/app-subscription-watch.ts'
 import { type StaffAccounts, SupabaseStaffAccounts } from './modules/platform/staff-accounts.ts'
 import type { AccountPasswords } from './modules/password-reset/account-passwords.ts'
+import type { AccountEmails } from './modules/account/account-emails.ts'
 import { PasswordResetLinks } from './modules/password-reset/password-reset-links.ts'
 
 export interface AppDependencies {
@@ -45,6 +46,8 @@ export interface AppDependencies {
   staffAccounts?: StaffAccounts
   /** Sets passwords in Supabase Auth (secret key); without it password links answer reset_unavailable. */
   accountPasswords?: AccountPasswords | null
+  /** Changes sign-in addresses in Supabase Auth (secret key); without it «Cambiar correo» answers email_change_unavailable. */
+  accountEmails?: AccountEmails | null
   /** Reads which apps receive each number's messages; unset: nothing watches them (tests). */
   appWatch?: Pick<AppSubscriptionWatch, 'wake'>
   /** Where the chat's files are kept (Cloudinary, Supabase Storage); unset: only on the phone. */
@@ -115,6 +118,7 @@ export async function buildApp(deps: AppDependencies, logger: FastifyServerOptio
     ...(deps.staffAccounts ? { staffAccounts: deps.staffAccounts } : {}),
     mediaStores: deps.mediaStores ?? { cloudinary: null, supabase: null },
     paymentProofs: deps.paymentProofs ?? null,
+    accountEmails: deps.accountEmails ?? null,
     resetLinks,
   })
 

@@ -39,6 +39,7 @@ import { SupabaseStore } from './modules/chat-media/supabase-store.ts'
 import { PAYMENT_PROOFS_BUCKET, supabaseProofStore } from './modules/subscriptions/payment-proof-store.ts'
 import { SubscriptionBillingJob } from './modules/subscriptions/subscription-billing-job.ts'
 import { SupabaseAccountPasswords } from './modules/password-reset/account-passwords.ts'
+import { SupabaseAccountEmails } from './modules/account/account-emails.ts'
 import type { WhatsAppEvent } from './modules/whatsapp/events.ts'
 
 const SWEEP_INTERVAL_MS = 60_000
@@ -134,6 +135,8 @@ async function main(): Promise<void> {
       appWatch,
       // Password links (mockup web-30): Supabase Auth admin API, with the same secret key as Storage.
       accountPasswords: env.SUPABASE_SECRET_KEY ? new SupabaseAccountPasswords(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY) : null,
+      // «Cambiar correo» in the console (mockup web-55): same admin API and key.
+      accountEmails: env.SUPABASE_SECRET_KEY ? new SupabaseAccountEmails(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY) : null,
       agent: { modelReady: Boolean(env.GEMINI_API_KEY), monthlyCap: env.AGENT_MONTHLY_REPLY_CAP },
       ...(signup
         ? {

@@ -575,6 +575,13 @@
       "when": 1796673816433,
       "tag": "0081_channel_removal",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796740685413,
+      "tag": "0082_member_email",
+      "breakpoints": true
     }
   ]
 }

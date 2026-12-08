@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { type AppDependencies, buildApp } from '../../src/app.ts'
 import type { AccountPasswords } from '../../src/modules/password-reset/account-passwords.ts'
+import { type AccountEmails, EmailInUseError } from '../../src/modules/account/account-emails.ts'
 import type { Database } from '../../src/db/client.ts'
 import { ChannelCredentials } from '../../src/modules/channels/channel-credentials.ts'
 import { CredentialCipher } from '../../src/modules/channels/credential-cipher.ts'
@@ -149,6 +150,18 @@ export class FakeAccountPasswords implements AccountPasswords {
   }
 }
 
+/** Stands in for Supabase Auth's admin API for addresses: the last one set for each person; `taken` it refuses. */
+export class FakeAccountEmails implements AccountEmails {
+  readonly emailOf = new Map<string, string>()
+  readonly taken = new Set<string>()
+
+  change(userId: string, email: string): Promise<void> {
+    if (this.taken.has(email)) return Promise.reject(new EmailInUseError())
+    this.emailOf.set(userId, email)
+    return Promise.resolve()
+  }
+}
+
 /** Stands in for Supabase Auth's accounts and sessions of our staff. */
 export class FakeStaffAccounts implements StaffAccounts {
   readonly accountsById = new Map<string, StaffAccount>()
@@ -210,6 +223,7 @@ export function buildTestApp(db: Database, overrides: Partial<AppDependencies> =
       // PGlite has no auth.sessions either.
       staffAccounts: new FakeStaffAccounts(),
       accountPasswords: new FakeAccountPasswords(),
+      accountEmails: new FakeAccountEmails(),
       ...overrides,
     },
     false,

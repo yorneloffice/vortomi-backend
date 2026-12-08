@@ -24,6 +24,7 @@ import { MetaRefusedError, NumberNotInAccountError, NumberTakenError } from '../
 import { AlreadyPlatformAdminError, NotOnYourselfError, PlatformAdminNotFoundError, StaffSessionNotFoundError } from '../modules/platform/platform-team-service.ts'
 import { ChannelNotFoundError, ChannelRemovedError } from '../modules/team/channel-list.ts'
 import { ChannelRemovalError } from '../modules/channels/channel-removal.ts'
+import { MemberEmailError } from '../modules/platform/member-email-service.ts'
 import { SignupCodeRejectedError, SignupGrantMismatchError, SignupUnavailableError } from '../modules/channels/channel-signup-service.ts'
 import {
   AlreadyMemberError,
@@ -212,6 +213,7 @@ export function toApiError(error: unknown): ApiError | null {
   if (error instanceof PaymentFormError) return new ApiError(422, error.code, error.message)
   if (error instanceof ExemptionRuleError) return new ApiError(error.status, error.code, error.message)
   if (error instanceof ChannelRemovalError) return new ApiError(error.status, error.code, error.message)
+  if (error instanceof MemberEmailError) return new ApiError(error.status, error.code, error.message)
   for (const [type, status, code] of DOMAIN_ERRORS) {
     if (error instanceof type) return new ApiError(status, code, error.message)
   }

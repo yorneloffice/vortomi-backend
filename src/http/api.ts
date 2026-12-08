@@ -83,6 +83,8 @@ import type { BusinessTokenExchange } from '../modules/whatsapp/meta-oauth.clien
 import { authenticate } from './authenticate.ts'
 import { toApiError } from './domain-errors.ts'
 import { installErrorHandler } from './errors.ts'
+import type { AccountEmails } from '../modules/account/account-emails.ts'
+import { MemberEmailService } from '../modules/platform/member-email-service.ts'
 import { PlatformAlertService } from '../modules/platform/platform-alert-service.ts'
 import { WEBHOOK_MAX_ATTEMPTS } from '../modules/inbox/webhook-processor.ts'
 
@@ -102,6 +104,7 @@ export interface ApiOptions {
   staffAccounts?: StaffAccounts
   mediaStores: MediaStores
   paymentProofs: PaymentProofStore | null
+  accountEmails: AccountEmails | null
   resetLinks: PasswordResetLinks
 }
 
@@ -122,7 +125,7 @@ export const publicApiRoutes: FastifyPluginAsync<{ db: Database; resetLinks: Pas
  * The panel's API (/api). Everything in here requires a verified Supabase session;
  * company data is only reached through inCompany() (membership + withTenant).
  */
-export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verifier, credentials, sender, templateRegistry, wabaDirectory, feed, bcv, catalogs, agent, signup, authenticatorFactors, staffAccounts, mediaStores, paymentProofs, resetLinks }) => {
+export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verifier, credentials, sender, templateRegistry, wabaDirectory, feed, bcv, catalogs, agent, signup, authenticatorFactors, staffAccounts, mediaStores, paymentProofs, accountEmails, resetLinks }) => {
   installErrorHandler(app, toApiError)
   app.decorateRequest('identity', null)
   app.addHook('onRequest', authenticate(verifier))
@@ -143,7 +146,8 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
   const accounts = staffAccounts ?? new SupabaseStaffAccounts(db)
   const platformTeam = new PlatformTeamService(db, authenticatorFactors ?? new SupabaseAuthenticatorFactors(db), accounts, resetLinks)
   const companyResets = new CompanyPasswordResets(db, resetLinks, accounts)
-  await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, removal: channelRemoval, team: platformTeam, resets: companyResets, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs })
+  const memberEmails = new MemberEmailService(db, accountEmails, accounts)
+  await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, removal: channelRemoval, team: platformTeam, resets: companyResets, emails: memberEmails, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs })
   await app.register(platformInvitationRoutes, { team: platformTeam })
   await app.register(usageRoutes, { prefix: COMPANY, db, usage })
   await app.register(conversationRoutes, {
