@@ -589,6 +589,13 @@
       "when": 1796753772492,
       "tag": "0083_template_meta_category",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797960137107,
+      "tag": "0084_catalog_self_service",
+      "breakpoints": true
     }
   ]
 }

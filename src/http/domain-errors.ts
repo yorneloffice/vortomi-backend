@@ -1,4 +1,6 @@
 import { CompanyUnavailableError, CompanyUnpaidError, NotAMemberError } from '../modules/access/member-scope.ts'
+import { CatalogConnectionError } from '../modules/catalog-source/catalog-connection-service.ts'
+import { CatalogSourceError } from '../modules/catalog-source/catalog-read.ts'
 import { CompanyNotFoundError, PlanUnavailableError, SubscriptionExistsError } from '../modules/subscriptions/subscription-service.ts'
 import { PaymentRuleError } from '../modules/subscriptions/subscription-payment-service.ts'
 import { ExemptionRuleError } from '../modules/subscriptions/subscription-exemptions.ts'
@@ -218,6 +220,9 @@ export function toApiError(error: unknown): ApiError | null {
   if (error instanceof ExemptionRuleError) return new ApiError(error.status, error.code, error.message)
   if (error instanceof ChannelRemovalError) return new ApiError(error.status, error.code, error.message)
   if (error instanceof MemberEmailError) return new ApiError(error.status, error.code, error.message)
+  if (error instanceof CatalogConnectionError) return new ApiError(error.status, error.code)
+  // The company's own system could not be read: which of the usual reasons; its own words stay in our log.
+  if (error instanceof CatalogSourceError) return new ApiError(422, error.code, error.message, error.message)
   for (const [type, status, code] of DOMAIN_ERRORS) {
     if (error instanceof type) return new ApiError(status, code, error.message)
   }

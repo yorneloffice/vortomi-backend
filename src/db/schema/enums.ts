@@ -161,10 +161,19 @@ export type HandoffReason = (typeof HANDOFF_REASONS)[number]
 
 /**
  * A company's own system the agent reads its catalog from, instead of Vortomi's inventory
- * (closed list: one adapter per system, modules/catalog-source).
+ * (modules/catalog-source): 'mapped_v1' is any JSON list, read with the mapping the company
+ * confirmed in Ajustes → Inventario; the others are adapters written for one system.
  */
-export const CATALOG_SOURCE_KINDS = ['lacampina_v1'] as const
+export const CATALOG_SOURCE_KINDS = ['lacampina_v1', 'mapped_v1'] as const
 export type CatalogSourceKind = (typeof CATALOG_SOURCE_KINDS)[number]
+
+/** What the prices of a company's own API are in. */
+export const CATALOG_CURRENCIES = ['USD', 'VES'] as const
+export type CatalogCurrency = (typeof CATALOG_CURRENCIES)[number]
+
+/** Where a catalog connection was last changed: the company's panel or Vortomi's console. */
+export const CATALOG_CHANGE_ORIGINS = ['company', 'console'] as const
+export type CatalogChangeOrigin = (typeof CATALOG_CHANGE_ORIGINS)[number]
 
 /** How a company charges delivery: one price everywhere, or a price per zone it names. */
 export const DELIVERY_MODES = ['flat', 'zones'] as const

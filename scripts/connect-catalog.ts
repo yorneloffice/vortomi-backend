@@ -12,7 +12,6 @@ import { parseArgs } from 'node:util'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { createDatabase } from '../src/db/client.ts'
-import { CATALOG_SOURCE_KINDS } from '../src/db/schema/enums.ts'
 import { tenants } from '../src/db/schema/index.ts'
 import { CredentialCipher } from '../src/modules/channels/credential-cipher.ts'
 import { CatalogSources } from '../src/modules/catalog-source/catalog-sources.ts'
@@ -34,7 +33,8 @@ async function main(): Promise<void> {
   const env = z.object({ DATABASE_URL: z.string().min(1), CREDENTIALS_ENCRYPTION_KEY: z.string().min(1) }).parse(process.env)
   const { values } = parseArgs({ options: { 'tenant-slug': { type: 'string' }, kind: { type: 'string' }, 'base-url': { type: 'string' } }, strict: true })
   const slug = z.string().min(1).parse(values['tenant-slug'])
-  const kind = z.enum(CATALOG_SOURCE_KINDS).parse(values.kind)
+  // Only the adapters written for one system; any other API is connected from the panel (Ajustes → Inventario).
+  const kind = z.enum(['lacampina_v1']).parse(values.kind)
   const baseUrl = z.url({ protocol: /^https$/ }).parse(values['base-url']).replace(/\/+$/, '')
   const apiKey = await readKey()
 
@@ -45,7 +45,9 @@ async function main(): Promise<void> {
     const [tenant] = await database.db.select({ id: tenants.id, name: tenants.name }).from(tenants).where(eq(tenants.slug, slug))
     if (!tenant) throw new Error(`No company with slug ${slug}`)
     const cache = new CatalogCache({ ttlMs: 0, staleMaxMs: 0, minRemaining: 0 })
-    await new CatalogSources(database.db, new CredentialCipher(env.CREDENTIALS_ENCRYPTION_KEY), cache).connect(tenant.id, kind, baseUrl, apiKey)
+    await new CatalogSources(database.db, new CredentialCipher(env.CREDENTIALS_ENCRYPTION_KEY), cache).connect(tenant.id, {
+      kind, baseUrl, apiKey, mapping: null, enabled: true, by: { userId: null, from: 'console' },
+    })
     // eslint-disable-next-line no-console
     console.log(`Connected ${tenant.name}: ${catalog.products.length} products read, rate ${catalog.bsPerUsd} Bs/USD`)
   } finally {

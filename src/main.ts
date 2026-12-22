@@ -17,9 +17,10 @@ import { BcvRateService } from './modules/exchange-rates/bcv-rate.service.ts'
 import { HttpBcvSource } from './modules/exchange-rates/bcv-source.ts'
 import { GeminiModel } from './modules/agent/gemini-model.ts'
 import { SalesAgent } from './modules/agent/sales-agent.ts'
+import { CatalogConnectionService } from './modules/catalog-source/catalog-connection-service.ts'
 import { CatalogSources } from './modules/catalog-source/catalog-sources.ts'
 import { CatalogCache } from './modules/catalog-source/external-catalog.ts'
-import { CatalogSourceError } from './modules/catalog-source/lacampina-client.ts'
+import { CatalogSourceError } from './modules/catalog-source/catalog-read.ts'
 import { companyIsActive } from './modules/tenancy/company-status.ts'
 import { AutoResponder } from './modules/messaging/auto-responder.ts'
 import { ReceiptCollector } from './modules/orders/receipt-collector.ts'
@@ -127,6 +128,7 @@ async function main(): Promise<void> {
       feed,
       bcv,
       catalogs,
+      catalogConnections: new CatalogConnectionService(db, catalogs),
       mediaStores,
       // Receipts of the payments to Vortomi: their own private bucket, same secret key as the chat's documents.
       paymentProofs: env.SUPABASE_SECRET_KEY

@@ -1,0 +1,13 @@
+ALTER TABLE "catalog_sources" DROP CONSTRAINT "catalog_sources_kind_check";--> statement-breakpoint
+ALTER TABLE "platform_activity" DROP CONSTRAINT "platform_activity_action_check";--> statement-breakpoint
+ALTER TABLE "catalog_sources" ALTER COLUMN "encrypted_api_key" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD COLUMN "enabled" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD COLUMN "mapping" jsonb;--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD COLUMN "updated_by" uuid;--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD COLUMN "updated_from" text DEFAULT 'console' NOT NULL;--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD CONSTRAINT "catalog_sources_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD CONSTRAINT "catalog_sources_updated_from_check" CHECK ("catalog_sources"."updated_from" in ('company', 'console'));--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD CONSTRAINT "catalog_sources_mapping_check" CHECK (("catalog_sources"."kind" = 'mapped_v1') = ("catalog_sources"."mapping" is not null));--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD CONSTRAINT "catalog_sources_adapter_key_check" CHECK ("catalog_sources"."kind" = 'mapped_v1' or "catalog_sources"."encrypted_api_key" is not null);--> statement-breakpoint
+ALTER TABLE "catalog_sources" ADD CONSTRAINT "catalog_sources_kind_check" CHECK ("catalog_sources"."kind" in ('lacampina_v1', 'mapped_v1'));--> statement-breakpoint
+ALTER TABLE "platform_activity" ADD CONSTRAINT "platform_activity_action_check" CHECK ("platform_activity"."action" in ('tenant.created', 'tenant.updated', 'tenant.draft_discarded', 'tenant.activated', 'tenant.suspended', 'tenant.cancelled', 'channel.connected', 'channel.replaced', 'channel.refreshed', 'channel.removed', 'tenant.admin_invited', 'tenant.owner_invited', 'tenant.invitation_renewed', 'tenant.invitation_revoked', 'business_type.created', 'business_type.reclassified', 'tenant.password_reset', 'tenant.owner_changed', 'tenant.member_email_changed', 'catalog.connected', 'catalog.enabled', 'catalog.disabled', 'catalog.removed', 'subscription.plan_assigned', 'subscription.payment_approved', 'subscription.payment_rejected', 'subscription.exempted', 'subscription.exemption_changed', 'subscription.exemption_removed'));

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { type CatalogRead, CatalogSourceError } from './catalog-read.ts'
 import type { ExternalCatalog, ExternalProduct } from './external-catalog.ts'
 
 // Agua Potable La Campiña's API (spec: C:\Project\Privado\especificacion-gateway-la-campina.md).
@@ -23,25 +24,6 @@ const productsResponse = z.object({
     }),
   ),
 })
-
-/** Why a read failed, without anything of the request (never the key). */
-export class CatalogSourceError extends Error {
-  constructor(
-    message: string,
-    readonly status: number | null,
-    /** Seconds the system asked us to wait (429), when it said. */
-    readonly retryAfterSeconds: number | null = null,
-  ) {
-    super(message)
-    this.name = 'CatalogSourceError'
-  }
-}
-
-export interface CatalogRead {
-  catalog: ExternalCatalog
-  /** What the system says is left of its per-minute budget (x-ratelimit-remaining), when it says. */
-  remaining: number | null
-}
 
 /** One read of La Campiña's catalog, normalized. Never logs or returns the key. */
 export async function readLaCampinaCatalog(baseUrl: string, apiKey: string, fetchFn: typeof fetch = fetch): Promise<CatalogRead> {

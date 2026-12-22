@@ -88,6 +88,10 @@ export const CONSOLE_ACTIONS = [
   'tenant.owner_changed',
   // Mockup web-55: the address a company's person signs in with.
   'tenant.member_email_changed',
+  'catalog.connected',
+  'catalog.enabled',
+  'catalog.disabled',
+  'catalog.removed',
   // Mockup web-37: a plan assigned to a company.
   'subscription.plan_assigned',
   'subscription.payment_approved',

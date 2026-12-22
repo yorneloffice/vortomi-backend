@@ -72,7 +72,8 @@ export type ExternalRate = { from: 'system' } | { from: 'company'; bsPerUsd: str
  * The company's own system, as last read (catalog-source). Null catalog: it cannot be read and
  * nothing recent is kept.
  */
-export function externalCatalog(catalog: CachedCatalog | null, rate: ExternalRate = { from: 'system' }): AgentCatalog {
+export function externalCatalog(read: CachedCatalog | null, rate: ExternalRate = { from: 'system' }): AgentCatalog {
+  const catalog = read && inDollars(read, rate)
   if (!catalog) {
     // Before asking, nothing is searched: the prompt says when to mention it (only if they ask about
     // products), so a greeting is answered as a greeting. The search tool says it plainly.
@@ -88,15 +89,19 @@ export function externalCatalog(catalog: CachedCatalog | null, rate: ExternalRat
       resolve: () => Promise.resolve(null),
     }
   }
-  const note = catalog.stale ? 'These prices are a few minutes old: say they may have changed slightly.' : undefined
-  const bsPerUsd = rate.from === 'system' ? catalog.bsPerUsd.toFixed(2) : rate.bsPerUsd
+  const notes = [
+    ...(catalog.stale ? ['These prices are a few minutes old: say they may have changed slightly.'] : []),
+    ...(catalog.partial ? ['This list may be incomplete: if they ask for something that is not here, do not say it does not exist, say a person will confirm it.'] : []),
+  ]
+  const note = notes.join(' ') || undefined
+  const bsPerUsd = rate.from === 'system' ? (catalog.bsPerUsd?.toFixed(2) ?? null) : rate.bsPerUsd
   const companyRate = rate.from === 'company' && rate.bsPerUsd ? Number(rate.bsPerUsd) : null
-  const priceBs = (p: ExternalProduct): string | undefined => {
-    if (rate.from === 'system') return p.priceVes.toFixed(2)
+  const priceBs = (p: PricedProduct): string | undefined => {
+    if (rate.from === 'system') return p.priceVes?.toFixed(2)
     return companyRate ? money(Math.round(Math.round(p.priceUsd * 100) * companyRate)) : undefined
   }
-  const answer = (list: ExternalProduct[]): CatalogAnswer =>
-    list.length ? { products: list.map((p) => describe(p, priceBs(p))), ...(note ? { note } : {}) } : { products: [], note: NOTHING }
+  const answer = (list: PricedProduct[]): CatalogAnswer =>
+    list.length ? { products: list.map((p) => describe(p, priceBs(p))), ...(note ? { note } : {}) } : { products: [], note: catalog.partial ? note! : NOTHING }
   return {
     bsPerUsd,
     forPrompt: (customerText) => Promise.resolve(answer(catalog.products.length <= WHOLE_CATALOG ? catalog.products : matching(catalog.products, customerText))),
@@ -109,7 +114,26 @@ export function externalCatalog(catalog: CachedCatalog | null, rate: ExternalRat
   }
 }
 
-function describe(p: ExternalProduct, priceBs: string | undefined) {
+/** A product with its price in dollars, which every order is kept in. */
+type PricedProduct = ExternalProduct & { priceUsd: number }
+
+/**
+ * The catalog with every price in dollars: one that comes in bolívares is converted at the
+ * company's rate, to the cent, so what the agent says is what the order charges. Null when there is
+ * no rate to convert with: then there is no price to give.
+ */
+function inDollars(catalog: CachedCatalog, rate: ExternalRate): (Omit<CachedCatalog, 'products'> & { products: PricedProduct[] }) | null {
+  const bsPerUsd = rate.from === 'company' && rate.bsPerUsd ? Number(rate.bsPerUsd) : catalog.bsPerUsd
+  const products: PricedProduct[] = []
+  for (const p of catalog.products) {
+    if (p.priceUsd !== null) products.push({ ...p, priceUsd: p.priceUsd })
+    else if (p.priceVes !== null && bsPerUsd) products.push({ ...p, priceUsd: Math.max(1, Math.round((p.priceVes / bsPerUsd) * 100)) / 100 })
+    else return null
+  }
+  return { ...catalog, products }
+}
+
+function describe(p: PricedProduct, priceBs: string | undefined) {
   let availability: string
   if (p.kind === 'refill') availability = p.available ? 'can be ordered today' : 'not available today'
   else if (!p.available) availability = 'out of stock'
@@ -159,7 +183,7 @@ export function searchTerms(text: string): string[] {
  * Products whose name has any of the terms; a number ("19") matches as a whole ("19L", not "119").
  * Asking for the list («dame la lista») names no product: the first ones are given.
  */
-function matching(list: ExternalProduct[], query: string): ExternalProduct[] {
+function matching<P extends ExternalProduct>(list: P[], query: string): P[] {
   const terms = searchTerms(query)
   const words = terms.filter((w) => !LISTING.has(w))
   if (!words.length) return terms.length ? list.slice(0, WHOLE_CATALOG) : []

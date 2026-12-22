@@ -8,7 +8,8 @@ import { externalCatalog } from '../../src/modules/agent/agent-catalog.ts'
 import { CredentialCipher } from '../../src/modules/channels/credential-cipher.ts'
 import { CatalogSources } from '../../src/modules/catalog-source/catalog-sources.ts'
 import { CatalogCache } from '../../src/modules/catalog-source/external-catalog.ts'
-import { CatalogSourceError, readLaCampinaCatalog } from '../../src/modules/catalog-source/lacampina-client.ts'
+import { CatalogSourceError } from '../../src/modules/catalog-source/catalog-read.ts'
+import { readLaCampinaCatalog } from '../../src/modules/catalog-source/lacampina-client.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
 
@@ -155,7 +156,7 @@ describe('connecting a company', () => {
   it('stores the key encrypted, reads with it, and only for that company', async () => {
     const api = fakeApi()
     const sources = new CatalogSources(t.db, new CredentialCipher(Buffer.alloc(32, 7).toString('base64')), new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }), api.fetchFn)
-    await sources.connect(a.tenantId, 'lacampina_v1', BASE, KEY)
+    await sources.connect(a.tenantId, { kind: 'lacampina_v1', baseUrl: BASE, apiKey: KEY, mapping: null, enabled: true, by: { userId: null, from: 'console' } })
     const [row] = await t.db.select().from(catalogSources).where(eq(catalogSources.tenantId, a.tenantId))
     expect(row!.encryptedApiKey).not.toContain(KEY)
     expect(await sources.lookup(a.tenantId)).toMatchObject({ source: 'external', catalog: { bsPerUsd: 888.1183 } })

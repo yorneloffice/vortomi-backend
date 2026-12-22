@@ -34,6 +34,10 @@ const ACTIONS: Record<string, Resolve> = {
   'POST /tenants/:tenantId/exemption': 'subscription.exempted',
   'PUT /tenants/:tenantId/exemption': 'subscription.exemption_changed',
   'DELETE /tenants/:tenantId/exemption': 'subscription.exemption_removed',
+  // Testing it («…/test», «…/check») changes nothing: not listed.
+  'PUT /tenants/:tenantId/catalog-source': 'catalog.connected',
+  'PUT /tenants/:tenantId/catalog-source/enabled': (body) => ((body as { enabled?: boolean } | null)?.enabled ? 'catalog.enabled' : 'catalog.disabled'),
+  'DELETE /tenants/:tenantId/catalog-source': 'catalog.removed',
   'POST /business-types': 'business_type.created',
   'POST /business-types/reclassify': 'business_type.reclassified',
 }

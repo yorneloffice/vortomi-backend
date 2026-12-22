@@ -47,6 +47,8 @@ import { SettingsService } from '../modules/workspace/settings-service.ts'
 import { workspaceRoutes } from '../modules/workspace/workspace.routes.ts'
 import { TemplateService } from '../modules/templates/template-service.ts'
 import { templateRoutes } from '../modules/templates/templates.routes.ts'
+import type { CatalogConnectionService } from '../modules/catalog-source/catalog-connection-service.ts'
+import { companyCatalogSourceRoutes } from '../modules/catalog-source/catalog-source.routes.ts'
 import type { CatalogSources } from '../modules/catalog-source/catalog-sources.ts'
 import type { BcvRateService } from '../modules/exchange-rates/bcv-rate.service.ts'
 import { ExchangeRateService } from '../modules/exchange-rates/exchange-rate-service.ts'
@@ -99,6 +101,7 @@ export interface ApiOptions {
   feed: InboxFeed
   bcv: Pick<BcvRateService, 'refresh'>
   catalogs?: Pick<CatalogSources, 'systemRate'>
+  catalogConnections?: CatalogConnectionService
   agent: { modelReady: boolean; monthlyCap: number }
   signup?: { exchange: BusinessTokenExchange; launch: SignupLaunch }
   authenticatorFactors?: AuthenticatorFactors
@@ -126,7 +129,7 @@ export const publicApiRoutes: FastifyPluginAsync<{ db: Database; resetLinks: Pas
  * The panel's API (/api). Everything in here requires a verified Supabase session;
  * company data is only reached through inCompany() (membership + withTenant).
  */
-export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verifier, credentials, sender, templateRegistry, wabaDirectory, feed, bcv, catalogs, agent, signup, authenticatorFactors, staffAccounts, mediaStores, paymentProofs, accountEmails, resetLinks }) => {
+export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verifier, credentials, sender, templateRegistry, wabaDirectory, feed, bcv, catalogs, catalogConnections, agent, signup, authenticatorFactors, staffAccounts, mediaStores, paymentProofs, accountEmails, resetLinks }) => {
   installErrorHandler(app, toApiError)
   app.decorateRequest('identity', null)
   app.addHook('onRequest', authenticate(verifier))
@@ -148,7 +151,7 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
   const platformTeam = new PlatformTeamService(db, authenticatorFactors ?? new SupabaseAuthenticatorFactors(db), accounts, resetLinks)
   const companyResets = new CompanyPasswordResets(db, resetLinks, accounts)
   const memberEmails = new MemberEmailService(db, accountEmails, accounts)
-  await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, removal: channelRemoval, team: platformTeam, resets: companyResets, emails: memberEmails, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs })
+  await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, removal: channelRemoval, team: platformTeam, resets: companyResets, emails: memberEmails, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs, ...(catalogConnections ? { catalogConnections } : {}) })
   await app.register(platformInvitationRoutes, { team: platformTeam })
   await app.register(usageRoutes, { prefix: COMPANY, db, usage })
   const outbound = new OutboundService(db, conversationQueries, credentials, sender)
@@ -173,6 +176,8 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
   await app.register(realtimeRoutes, { prefix: COMPANY, db, feed })
   await app.register(reportsRoutes, { prefix: COMPANY, db, reports: new ReportService() })
   await app.register(exchangeRateRoutes, { prefix: COMPANY, db, rates: new ExchangeRateService(), bcv, ...(catalogs ? { catalogs } : {}) })
+  // The company's own API as the agent's catalog (Ajustes → Inventario).
+  if (catalogConnections) await app.register(companyCatalogSourceRoutes, { db, connections: catalogConnections })
   await app.register(teamRoutes, { prefix: COMPANY, db, team: new TeamService(), invitations })
   await app.register(companyPasswordResetRoutes, { prefix: COMPANY, db, resets: companyResets })
   await app.register(channelSignupRoutes, {

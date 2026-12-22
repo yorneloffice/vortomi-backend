@@ -1,5 +1,4 @@
-import type { CatalogRead } from './lacampina-client.ts'
-import { CatalogSourceError } from './lacampina-client.ts'
+import { type CatalogRead, CatalogSourceError } from './catalog-read.ts'
 
 /** A product as a company's own system reports it, in our words. */
 export interface ExternalProduct {
@@ -7,18 +6,21 @@ export interface ExternalProduct {
   name: string
   /** refill: filling a container (no counted stock); unit: an item with counted stock. */
   kind: 'refill' | 'unit'
-  priceUsd: number
-  priceVes: number
+  /** Null: the system only gives the other currency, converted at the company's rate. At least one is set. */
+  priceUsd: number | null
+  priceVes: number | null
   available: boolean
   /** Units left (unit products); null when the system does not count them. */
   stock: number | null
 }
 
 export interface ExternalCatalog {
-  /** The rate the system priced the bolívares with. */
-  bsPerUsd: number
-  rateDate: string
+  /** The rate the system priced the bolívares with; null when it has none: the company's in Vortomi serves. */
+  bsPerUsd: number | null
+  rateDate: string | null
   products: ExternalProduct[]
+  /** The system gives its products in pages and only the first was read. */
+  partial?: boolean
 }
 
 export interface CachedCatalog extends ExternalCatalog {
@@ -74,6 +76,11 @@ export class CatalogCache {
       }
     }
     return this.usable(entry)
+  }
+
+  /** The connection changed: what was read before, or is being read now, no longer serves. */
+  forget(key: string): void {
+    this.entries.delete(key)
   }
 
   private async refresh(key: string, entry: Entry, read: () => Promise<CatalogRead>): Promise<void> {

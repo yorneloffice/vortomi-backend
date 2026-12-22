@@ -6,6 +6,7 @@ import { apiRoutes, publicApiRoutes } from './http/api.ts'
 import type { MediaStores } from './modules/chat-media/media-archiver.ts'
 import type { AccessTokenVerifier } from './modules/access/identity.ts'
 import type { ChannelCredentials } from './modules/channels/channel-credentials.ts'
+import type { CatalogConnectionService } from './modules/catalog-source/catalog-connection-service.ts'
 import type { CatalogSources } from './modules/catalog-source/catalog-sources.ts'
 import type { BcvRateService } from './modules/exchange-rates/bcv-rate.service.ts'
 import type { InboxFeed } from './modules/realtime/inbox-feed.ts'
@@ -36,6 +37,8 @@ export interface AppDependencies {
   bcv: Pick<BcvRateService, 'refresh'>
   /** Companies whose catalog lives in their own system (their rate, on the exchange-rate card). */
   catalogs?: Pick<CatalogSources, 'systemRate'>
+  /** Companies connecting their own API by themselves; unset: those routes do not exist (tests). */
+  catalogConnections?: CatalogConnectionService
   /** Whether the sales agent has a model, and its monthly cap per company (defaults: none, 1000). */
   agent?: { modelReady: boolean; monthlyCap: number }
   /** «Conectar WhatsApp» (Embedded Signup); without it the panel does not offer the button. */
@@ -112,6 +115,7 @@ export async function buildApp(deps: AppDependencies, logger: FastifyServerOptio
     feed: deps.feed,
     bcv: deps.bcv,
     ...(deps.catalogs ? { catalogs: deps.catalogs } : {}),
+    ...(deps.catalogConnections ? { catalogConnections: deps.catalogConnections } : {}),
     agent: deps.agent ?? { modelReady: false, monthlyCap: 1000 },
     ...(deps.signup ? { signup: deps.signup } : {}),
     ...(deps.authenticatorFactors ? { authenticatorFactors: deps.authenticatorFactors } : {}),
