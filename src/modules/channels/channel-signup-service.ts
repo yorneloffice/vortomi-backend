@@ -2,13 +2,13 @@ import { randomInt } from 'node:crypto'
 import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Database } from '../../db/client.ts'
-import { channelAccounts, tenants } from '../../db/schema/index.ts'
+import { channelAccounts } from '../../db/schema/index.ts'
 import { NumberNotInAccountError, NumberTakenError, fromMeta } from '../platform/channel-errors.ts'
 import { type TenantAdminService, WabaTakenError } from '../platform/tenant-admin-service.ts'
 import { type AppDataSync, type WabaDirectory, WhatsAppApiError } from '../whatsapp/cloud-api.client.ts'
 import type { BusinessTokenExchange } from '../whatsapp/meta-oauth.client.ts'
 import type { ChannelCredentials } from './channel-credentials.ts'
-import { startTrial } from '../subscriptions/subscription-service.ts'
+import { startFreePlan } from '../subscriptions/free-plan.ts'
 
 /** «Conectar WhatsApp» is not set up on this server (no Embedded Signup app). */
 export class SignupUnavailableError extends Error {
@@ -34,13 +34,22 @@ export class SignupGrantMismatchError extends Error {
   }
 }
 
+/** Meta's window did not say which number it was, and the account has none free or several. */
+export class SignupNumberUnclearError extends Error {
+  constructor() {
+    super('The signup did not name a number and the account does not have exactly one')
+    this.name = 'SignupNumberUnclearError'
+  }
+}
+
 const digits = z.string().trim().regex(/^\d{5,25}$/)
 
 /** What the panel got from Meta's window: the code (from the login) and the account and number chosen. */
 export const signupInput = z.object({
   code: z.string().trim().min(10).max(2048).regex(/^\S+$/),
   wabaId: digits,
-  phoneNumberId: digits,
+  /** Left out when Meta did not send it: a WhatsApp Business app number may finish with its account only. */
+  phoneNumberId: digits.optional(),
 })
 export type SignupInput = z.infer<typeof signupInput>
 
@@ -53,8 +62,6 @@ export interface SignupResult {
   tokenExpiresAt: Date | null
   /** Contacts and chat history asked to the owner's app (coexistence only; once, within 24 h). */
   syncRequested: AppDataSync[]
-  /** The company was waiting for its owner and is live from now on. */
-  activated: boolean
 }
 
 interface Log {
@@ -79,7 +86,18 @@ export class ChannelSignupService {
     private readonly log: Log,
   ) {}
 
+  /** A refusal is logged with its reason: the owner only sees a short line, and we help them from here. */
   async connect(tenantId: string, input: SignupInput): Promise<SignupResult> {
+    try {
+      return await this.connectNumber(tenantId, input)
+    } catch (error) {
+      const { wabaId, phoneNumberId = null } = input
+      this.log.warn({ tenantId, wabaId, phoneNumberId, reason: error instanceof Error ? error.name : 'unknown' }, 'WhatsApp signup not completed')
+      throw error
+    }
+  }
+
+  private async connectNumber(tenantId: string, input: SignupInput): Promise<SignupResult> {
     if (!this.exchange) throw new SignupUnavailableError()
     // First: the code expires 30 seconds after the owner finished.
     const token = await this.exchange.exchangeCode(input.code).catch((error: unknown) => {
@@ -91,29 +109,32 @@ export class ChannelSignupService {
 
     const found = await this.tenants.lookupNumbers(tenantId, input.wabaId, token)
     if (found.wabaTakenBy) throw new WabaTakenError()
-    const number = found.numbers.find((n) => n.phoneNumberId === input.phoneNumberId)
-    if (!number) throw new NumberNotInAccountError()
+    // Without a number from Meta, only an account with a single one leaves no doubt.
+    const number = input.phoneNumberId ? found.numbers.find((n) => n.phoneNumberId === input.phoneNumberId) : found.numbers.length === 1 ? found.numbers[0] : undefined
+    if (!number) throw input.phoneNumberId ? new NumberNotInAccountError() : new SignupNumberUnclearError()
     if (number.takenBy) throw new NumberTakenError()
+    const { phoneNumberId } = number
 
-    const details = await fromMeta(this.waba.numberDetails(input.phoneNumberId, token))
+    const details = await fromMeta(this.waba.numberDetails(phoneNumberId, token))
     const pin = details.onBusinessApp ? undefined : newPin()
-    if (pin) await fromMeta(this.waba.registerNumber(input.phoneNumberId, token, pin))
+    if (pin) await fromMeta(this.waba.registerNumber(phoneNumberId, token, pin))
 
-    const channelId = await this.saveChannel(tenantId, input, {
+    const channelId = await this.saveChannel(tenantId, { wabaId: input.wabaId, phoneNumberId }, {
       displayNumber: details.displayNumber || number.displayNumber,
       label: (details.verifiedName || number.verifiedName || 'WhatsApp').slice(0, 40),
       coexistence: details.onBusinessApp,
       tokenExpiresAt: grant.expiresAt,
     })
     await this.credentials.store(tenantId, channelId, token, pin)
-    const activated = await this.goLive(tenantId)
+    // The days of its free plan start with its first number, not before it can use WhatsApp.
+    await startFreePlan(this.db, tenantId)
 
     // Without the subscription nothing arrives; the number is kept and the panel says so.
     const subscribed = await this.waba.subscribeApp(input.wabaId, token).then(
       () => true,
       () => false,
     )
-    const syncRequested = details.onBusinessApp ? await this.requestSync(tenantId, input.phoneNumberId, token) : []
+    const syncRequested = details.onBusinessApp ? await this.requestSync(tenantId, phoneNumberId, token) : []
     return {
       channelId,
       displayNumber: details.displayNumber || number.displayNumber,
@@ -121,26 +142,7 @@ export class ChannelSignupService {
       subscribed,
       tokenExpiresAt: grant.expiresAt,
       syncRequested,
-      activated,
     }
-  }
-
-  /**
-   * A company waiting for its owner goes live the moment its first number is in (decided 17 Nov 2026:
-   * nobody of ours has to activate it). Any other state is left as it is: a suspended company stays so.
-   */
-  private async goLive(tenantId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(tenants)
-      .set({ status: 'active' })
-      .where(and(eq(tenants.id, tenantId), eq(tenants.status, 'awaiting_owner')))
-      .returning({ id: tenants.id })
-    if (rows.length) {
-      // Its 7 days to choose a plan start now (documentations/18).
-      await startTrial(this.db, tenantId)
-      this.log.info({ tenantId }, 'Company went live: its owner connected the first number')
-    }
-    return rows.length > 0
   }
 
   /**
@@ -149,7 +151,7 @@ export class ChannelSignupService {
    */
   private async saveChannel(
     tenantId: string,
-    input: SignupInput,
+    input: { wabaId: string; phoneNumberId: string },
     values: { displayNumber: string; label: string; coexistence: boolean; tokenExpiresAt: Date | null },
   ): Promise<string> {
     const { label, ...changes } = values

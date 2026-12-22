@@ -73,10 +73,6 @@ describe('signing up a company', () => {
     expect((await console_('POST', '/tenants', { ...company, taxId: '123' })).json()).toEqual({ error: 'invalid_request' })
   })
 
-  it('cannot go live without a number', async () => {
-    expect((await console_('PUT', `/tenants/${tenantId}/status`, { status: 'active' })).json()).toEqual({ error: 'no_channel' })
-  })
-
   it('reads the account numbers and tells which one is already another company\'s', async () => {
     const found = await console_('POST', `/tenants/${tenantId}/channels/lookup`, { wabaId: '300000000000001', accessToken: TOKEN })
     expect(found.json()).toMatchObject({

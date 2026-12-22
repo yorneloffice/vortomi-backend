@@ -157,6 +157,27 @@ describe('connecting a new number (not on the WhatsApp Business app)', () => {
   })
 })
 
+describe('Meta finishing with the account only, without saying the number', () => {
+  const SINGLE = '300000000000012'
+  const finishWithout = (wabaId: string) => signup({ code: `good-${++codes}-code`, wabaId })
+
+  it('connects the account\'s only number', async () => {
+    waba.accounts.set(SINGLE, [{ phoneNumberId: '400000000000021', displayNumber: '+58 412-555-0121', verifiedName: 'Caprichos', nameStatus: 'APPROVED' }])
+    waba.onBusinessApp.add('400000000000021')
+    exchange.grant = { ...exchange.grant, wabaIds: [SINGLE] }
+    const connected = await finishWithout(SINGLE)
+    expect(connected.statusCode).toBe(201)
+    expect(connected.json()).toMatchObject({ displayNumber: '+58 412-555-0121', coexistence: true, subscribed: true })
+    const rows = await t.db.select().from(channelAccounts).where(eq(channelAccounts.phoneNumberId, '400000000000021'))
+    expect(rows).toMatchObject([{ tenantId: a.tenantId, wabaId: SINGLE, status: 'connected' }])
+  })
+
+  it('never guesses between several, nor uses an account that was not granted', async () => {
+    expect((await finishWithout(WABA)).json()).toEqual({ error: 'signup_number_unclear' })
+    expect((await finishWithout(SINGLE)).json()).toEqual({ error: 'signup_grant_mismatch' })
+  })
+})
+
 describe('what is refused', () => {
   it('an expired or reused code', async () => {
     expect((await signup({ code: 'bad-code-from-elsewhere', wabaId: WABA, phoneNumberId: NEW_NUMBER })).json()).toEqual({ error: 'signup_code_rejected' })

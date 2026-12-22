@@ -1,8 +1,9 @@
 import { sql } from 'drizzle-orm'
-import { boolean, check, date, index, numeric, pgTable, text, uuid } from 'drizzle-orm/pg-core'
+import { boolean, check, date, index, jsonb, numeric, pgTable, smallint, text, uuid } from 'drizzle-orm/pg-core'
 import { createdAtColumn, oneOf, timestamptz, uuidIdColumn } from './columns.ts'
 import { RATE_ORIGINS, RATE_SOURCES } from './enums.ts'
 import { users } from './access.ts'
+import { FREE_PLAN_DEFAULTS } from './subscriptions.ts'
 
 /**
  * Vortomi's own exchange rates (console → Ajustes → Tasa de cambio, mockup web-36), append-only
@@ -32,17 +33,23 @@ export const platformExchangeRates = pgTable(
   ],
 )
 
-/** Vortomi's own settings: one row (like bcv_status). For now, where its exchange rate comes from. */
+/** Vortomi's own settings: one row (like bcv_status): where its exchange rate comes from, and the free plan of new companies. */
 export const platformSettings = pgTable(
   'platform_settings',
   {
     // Always true: the table holds exactly one row.
     id: boolean('id').primaryKey().default(true),
     rateSource: text('rate_source', { enum: RATE_SOURCES }).notNull().default('custom'),
+    freePlanEnabled: boolean('free_plan_enabled').notNull().default(true),
+    freePlanName: text('free_plan_name').notNull().default(FREE_PLAN_DEFAULTS.name),
+    // Null: it never ends.
+    freePlanDays: smallint('free_plan_days').default(FREE_PLAN_DEFAULTS.days),
+    freePlanBenefits: jsonb('free_plan_benefits').$type<string[]>().notNull().default(FREE_PLAN_DEFAULTS.benefits),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
   (t) => [
     check('platform_settings_single_row_check', sql`${t.id}`),
     check('platform_settings_rate_source_check', oneOf(t.rateSource, RATE_SOURCES)),
+    check('platform_settings_free_plan_check', sql`length(btrim(${t.freePlanName})) between 2 and 60 and ${t.freePlanDays} between 1 and 365`),
   ],
 )

@@ -42,18 +42,29 @@ export const companySubscriptions = pgTable(
   ],
 )
 
+/** The free plan until the console changes it (mockup web-57). */
+export const FREE_PLAN_DEFAULTS = {
+  name: 'Gratis',
+  days: 7,
+  benefits: ['Todo el panel de Vortomi', 'Agente que responde a tus clientes'],
+}
+
 /**
- * The days a live company may use Vortomi before choosing a plan (documentations/18, decided
- * 24/11/2026): 7, from the day it goes live (or, for the companies that existed, from the day this
- * was published). From 00:00 of the day after its last one, a company still without a plan is
- * suspended like one that does not pay. Written once; going live again keeps it.
+ * The free plan a company got when it went live (documentations/18, mockup web-57), copied from the
+ * console's settings of that day. Its days count from its first number. From 00:00 of the day after
+ * the last one, a company still without a paid plan is suspended like one that does not pay.
+ * Written once; going live again keeps it.
  */
 export const companyTrials = pgTable('company_trials', {
   tenantId: uuid('company_id')
     .primaryKey()
     .references(() => tenants.id, { onDelete: 'cascade' }),
-  // The last day of the trial (Caracas calendar).
-  endsOn: date('ends_on', { mode: 'string' }).notNull(),
+  planName: text('plan_name').notNull().default(FREE_PLAN_DEFAULTS.name),
+  // How long it lasts, the first day included; null: it never ends.
+  days: smallint('days').default(FREE_PLAN_DEFAULTS.days),
+  benefits: jsonb('benefits').$type<string[]>().notNull().default(FREE_PLAN_DEFAULTS.benefits),
+  // The last day (Caracas calendar); null until the first number is connected, or with no end.
+  endsOn: date('ends_on', { mode: 'string' }),
   createdAt: createdAtColumn(),
 })
 

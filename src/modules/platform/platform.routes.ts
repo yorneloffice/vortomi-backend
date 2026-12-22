@@ -16,6 +16,8 @@ import { platformTeamRoutes } from './platform-team.routes.ts'
 import { PlatformPaymentMethodService } from './platform-payment-methods.ts'
 import { platformPaymentMethodRoutes } from './platform-payment-methods.routes.ts'
 import { PlatformPlanService } from './platform-plans.ts'
+import { freePlanRoutes } from './free-plan.routes.ts'
+import { FreePlanService } from '../subscriptions/free-plan.ts'
 import { platformPlanRoutes } from './platform-plans.routes.ts'
 import { SubscriptionCounts, SubscriptionService } from '../subscriptions/subscription-service.ts'
 import { platformSubscriptionRoutes } from '../subscriptions/subscription.routes.ts'
@@ -93,6 +95,8 @@ export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app
   void app.register(platformPaymentMethodRoutes, { methods: new PlatformPaymentMethodService(db) })
   // Vortomi's plans (Suscripciones → Planes): same guard.
   void app.register(platformPlanRoutes, { plans: new PlatformPlanService(db, new SubscriptionCounts(db)) })
+  // The free plan every new company gets (Suscripciones → Planes, mockup web-57): same guard.
+  void app.register(freePlanRoutes, { freePlan: new FreePlanService(db) })
   // Each company's subscription and Suscripciones → Cobros (mockup web-37): same guard.
   const subscriptions = new SubscriptionService(db)
   void app.register(platformSubscriptionRoutes, {
@@ -169,7 +173,7 @@ export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app
   app.post('/tenants/:tenantId/invitations', async (request, reply) =>
     reply.code(201).send(await tenants.inviteAdmin(id(request.params), parseInput(adminInvitationInput, request.body), identityOf(request).userId)),
   )
-  // The owner connects the first number from their panel: invitation and «waiting for the owner» at once.
+  // The sign-up ends without a number: the company is live and its owner invited, at once.
   app.post('/tenants/:tenantId/owner-invitation', async (request, reply) =>
     reply.code(201).send(await tenants.inviteOwner(id(request.params), parseInput(adminInvitationInput, request.body), identityOf(request).userId)),
   )

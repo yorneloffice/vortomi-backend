@@ -72,7 +72,7 @@ interface Row {
 
 describe('a company without a plan', () => {
   it('has no subscription and appears in Cobros as without plan', async () => {
-    expect((await console_('GET', `/tenants/${a.tenantId}/subscription`)).json()).toEqual({ subscription: null })
+    expect((await console_('GET', `/tenants/${a.tenantId}/subscription`)).json()).toEqual({ subscription: null, freePlan: null })
     expect((await panel('/subscription')).json()).toMatchObject({ subscription: null, trialEndsOn: null, enforced: false })
     const rows = (await console_('GET', '/subscriptions')).json<{ items: Row[] }>().items
     expect(rows.find((r) => r.tenantId === a.tenantId)).toMatchObject({ planName: null, owedCents: 0, state: 'none' })

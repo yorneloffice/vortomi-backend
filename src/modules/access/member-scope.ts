@@ -55,10 +55,9 @@ export async function findActiveMember(scope: TenantScope, userId: string): Prom
 
 /**
  * Which companies a request may run in. 'working': only an active one (every screen) that is not
- * suspended for not paying. 'joining': also one waiting for its owner to connect the first number,
- * for the few routes that do exactly that. 'billing': an active one even if it owes (Suscripción).
+ * suspended for not paying. 'billing': an active one even if it owes (Suscripción).
  */
-export type CompanyStage = 'working' | 'joining' | 'billing'
+export type CompanyStage = 'working' | 'billing'
 
 /**
  * withTenant() plus the proof that the caller belongs to that company. The
@@ -78,8 +77,7 @@ export async function withMember<T>(
     if (!member) throw new NotAMemberError()
     // Only after proving membership: an outsider learns nothing about the company's state.
     const [tenant] = await scope.tx.select({ status: tenants.status }).from(tenants).where(eq(tenants.id, scope.tenantId))
-    const open = tenant?.status === 'active' || (stage === 'joining' && tenant?.status === 'awaiting_owner')
-    if (!open) throw new CompanyUnavailableError()
+    if (tenant?.status !== 'active') throw new CompanyUnavailableError()
     // Unpaid past its grace: only Suscripción stays open (read under the company's own RLS).
     if (stage !== 'billing' && (await unpaidAndSuspended(scope.tx, tenantId))) throw new CompanyUnpaidError()
     // Who acts, for the history the database keeps by itself (pipeline moves). Local to this

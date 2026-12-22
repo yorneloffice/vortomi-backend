@@ -8,7 +8,7 @@ import type { ChannelCredentials } from '../channels/channel-credentials.ts'
 import type { InvitationService } from '../team/invitation-service.ts'
 import type { WabaDirectory } from '../whatsapp/cloud-api.client.ts'
 import { NumberNotInAccountError, NumberTakenError, fromMeta } from './channel-errors.ts'
-import { startTrial } from '../subscriptions/subscription-service.ts'
+import { grantFreePlan, startFreePlan } from '../subscriptions/free-plan.ts'
 
 export class TenantNotFoundError extends Error {
   constructor() {
@@ -17,17 +17,10 @@ export class TenantNotFoundError extends Error {
   }
 }
 
-export class NoChannelError extends Error {
-  constructor() {
-    super('A company goes live only with a connected number')
-    this.name = 'NoChannelError'
-  }
-}
-
-/** The owner can only be asked to connect the first number of a draft that has none yet. */
+/** Only a sign-up in progress without a number is opened by inviting its owner. */
 export class NotADraftError extends Error {
   constructor() {
-    super('Only a draft without a number can wait for its owner')
+    super('Only a draft without a number can be opened to its owner')
     this.name = 'NotADraftError'
   }
 }
@@ -227,16 +220,14 @@ export class TenantAdminService {
     if (!deleted.length) throw new NotDiscardableError()
   }
 
-  /** Live only with a number; suspending keeps every row and only closes the door. */
+  /** A number is not needed to be live (it is connected later); suspending keeps every row and only closes the door. */
   async setStatus(tenantId: string, status: 'active' | 'suspended' | 'cancelled') {
     await this.tenant(tenantId)
-    if (status === 'active') {
-      const [channel] = await this.db.select({ id: channelAccounts.id }).from(channelAccounts).where(eq(channelAccounts.tenantId, tenantId)).limit(1)
-      if (!channel) throw new NoChannelError()
-    }
     await this.db.update(tenants).set({ status }).where(eq(tenants.id, tenantId))
-    // Live for the first time: its 7 days to choose a plan start now (documentations/18).
-    if (status === 'active') await startTrial(this.db, tenantId)
+    if (status !== 'active') return
+    // Live with a number: the days of its free plan start now; without one, when it connects it (documentations/18).
+    const [channel] = await this.db.select({ id: channelAccounts.id }).from(channelAccounts).where(eq(channelAccounts.tenantId, tenantId)).limit(1)
+    await (channel ? startFreePlan : grantFreePlan)(this.db, tenantId)
   }
 
   /**
@@ -292,6 +283,8 @@ export class TenantAdminService {
     const channelId = existing ? await this.revive(existing.id, input, number.displayNumber) : await this.insertChannel(tenantId, input, number.displayNumber)
     await this.credentials.store(tenantId, channelId, input.accessToken)
     if (tenant.status === 'draft') await this.db.update(tenants).set({ status: 'awaiting_channel' }).where(eq(tenants.id, tenantId))
+    // Already live without a number: this is its first one, and the days of its free plan start now.
+    if (tenant.status === 'active') await startFreePlan(this.db, tenantId)
     // Without the subscription nothing arrives; the number is kept and the console says so.
     const subscribed = await this.waba.subscribeApp(input.wabaId, input.accessToken).then(
       () => true,
@@ -346,16 +339,16 @@ export class TenantAdminService {
   }
 
   /**
-   * The owner connects the first number from their own panel: their admin invitation is created and the
-   * company waits for them (awaiting_owner), in one step. Only a draft without a number: the manual
-   * path (we connect it) stays as it was. It goes live by itself when the number is in.
+   * The sign-up ends without a number: the owner's admin invitation is created and the company is
+   * live, in one step. Its owner enters the whole panel and connects the WhatsApp when they want
+   * (Canales y equipo). Only a draft without a number: the manual path (we connect it) stays as it was.
    */
   async inviteOwner(tenantId: string, input: { name: string; email: string }, invitedBy: string) {
     await this.tenant(tenantId)
     return this.db.transaction(async (tx) => {
-      const waiting = await tx
+      const opened = await tx
         .update(tenants)
-        .set({ status: 'awaiting_owner' })
+        .set({ status: 'active' })
         .where(
           and(
             eq(tenants.id, tenantId),
@@ -364,7 +357,8 @@ export class TenantAdminService {
           ),
         )
         .returning({ id: tenants.id })
-      if (!waiting.length) throw new NotADraftError()
+      if (!opened.length) throw new NotADraftError()
+      await grantFreePlan(tx, tenantId)
       return this.invitations.createIn(tx, tenantId, { ...input, role: 'admin', canSeeOthers: true, channelAccountIds: [] }, invitedBy)
     })
   }

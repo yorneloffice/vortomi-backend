@@ -596,6 +596,20 @@
       "when": 1797960137107,
       "tag": "0084_catalog_self_service",
       "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1797974726099,
+      "tag": "0085_company_live_without_number",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1797976364658,
+      "tag": "0086_free_plan",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addMonthsOn, billingState, caracasToday, chargeFor, dueAfterExemption, exemptOn, suspendsOn, trialEndsOn, trialOver } from '../../src/modules/subscriptions/subscription-rules.ts'
+import { addDays, addMonthsOn, billingState, caracasToday, chargeFor, dueAfterExemption, exemptOn, freePlanEndsOn, suspendsOn, trialOver } from '../../src/modules/subscriptions/subscription-rules.ts'
 
 const first = (nextDueOn: string) => ({ billingDay: null, nextDueOn, owedCents: 7900 })
 const monthly = (nextDueOn: string, owedCents = 7900) => ({ billingDay: 5, nextDueOn, owedCents })
@@ -33,8 +33,9 @@ describe('the dates of a subscription', () => {
     expect(billingState(monthly('2026-12-05', 100), '2026-12-08')).toBe('suspended')
   })
 
-  it('gives a company 7 days to choose a plan, the day it goes live included', () => {
-    expect(trialEndsOn('2026-11-24')).toBe('2026-11-30')
+  it('a free plan counts its first day, and ends the day after the last one', () => {
+    expect(freePlanEndsOn('2026-11-24', 7)).toBe('2026-11-30')
+    expect(freePlanEndsOn('2026-11-24', 1)).toBe('2026-11-24')
     expect(trialOver('2026-11-30', '2026-11-30')).toBe(false)
     expect(trialOver('2026-11-30', '2026-12-01')).toBe(true)
   })

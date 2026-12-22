@@ -54,9 +54,10 @@ export const platformSubscriptionRoutes: FastifyPluginCallback<PlatformSubscript
       .send(await summary.incomeCsv(period))
   })
   app.get('/tenants/:tenantId/subscription/history', async (request) => summary.history(parseInput(tenantParams, request.params).tenantId))
-  app.get('/tenants/:tenantId/subscription', async (request) => ({
-    subscription: await subscriptions.view(parseInput(tenantParams, request.params).tenantId),
-  }))
+  app.get('/tenants/:tenantId/subscription', async (request) => {
+    const { subscription, freePlan, trialEndsOn } = await subscriptions.companyView(parseInput(tenantParams, request.params).tenantId)
+    return { subscription, freePlan: freePlan && { ...freePlan, endsOn: trialEndsOn } }
+  })
   app.post('/tenants/:tenantId/subscription', async (request, reply) => {
     const { tenantId } = parseInput(tenantParams, request.params)
     const { planId } = parseInput(assignPlanInput, request.body)
@@ -113,7 +114,7 @@ export interface CompanySubscriptionRoutesOptions {
 
 /**
  * /tenants/:tenantId/subscription: the company's own Suscripción, for its owner and admins (mockup
- * web-38). It reads its plan or its trial, and chooses its plan itself. It stays open while the
+ * web-38). It reads its plan or its free plan, and chooses its plan itself. It stays open while the
  * company is suspended ('billing' stage): it is where it chooses and pays.
  */
 export const companySubscriptionRoutes: FastifyPluginCallback<CompanySubscriptionRoutesOptions> = (app, { db, subscriptions, payments }, done) => {

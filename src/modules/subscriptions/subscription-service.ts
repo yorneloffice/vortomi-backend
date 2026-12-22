@@ -9,7 +9,8 @@ import type { ExemptionReason } from '../../db/schema/subscription-exemptions.ts
 import type { ChargeDiscounts, SUBSCRIPTION_ORIGINS } from '../../db/schema/subscriptions.ts'
 import type { PlanSubscribers } from '../platform/platform-plans.ts'
 import { billingEnforced } from './billing-enforcement.ts'
-import { type BillingFacts, type BillingState, type Exemption, addDays, billingState, caracasToday, chargeFor, dueAfterExemption, exemptOn, suspendsOn, trialEndsOn, trialOver } from './subscription-rules.ts'
+import { type BillingFacts, type BillingState, type Exemption, addDays, billingState, caracasToday, chargeFor, dueAfterExemption, exemptOn, suspendsOn } from './subscription-rules.ts'
+import { type CompanyFreePlan, freePlanOf, freePlanOver } from './free-plan.ts'
 
 export const assignPlanInput = z.object({ planId: z.uuid() })
 /** The company's own choice (Suscripción → Planes): the plan and the months it means to pay (1 by default). */
@@ -78,11 +79,13 @@ export interface SubscriptionView {
   walletCents: number
 }
 
-/** What the company's Suscripción reads: its subscription, or its trial while it has none. */
+/** What the company's Suscripción reads: its subscription, or its free plan while it has none. */
 export interface CompanySubscriptionView {
   subscription: SubscriptionView | null
-  /** The last day of its trial; null for a company that never had one. */
+  /** The last day of its free plan; null without one, before it starts, or with no end. */
   trialEndsOn: string | null
+  /** Its free plan (its last day is trialEndsOn); null for a company that never had one. */
+  freePlan: Omit<CompanyFreePlan, 'endsOn'> | null
   /** Its exemption from paying while it lasts (mockup web-49): only until when, never why. */
   exemption: Exemption | null
   enforced: boolean
@@ -102,6 +105,8 @@ export interface SubscriptionRow {
   state: BillingState | 'none'
   /** Its exemption while it lasts. */
   exemption: { reason: ExemptionReason; endsOn: string | null } | null
+  /** Its free plan while it lasts, for a company without a paid one. */
+  freePlan: Omit<CompanyFreePlan, 'benefits'> | null
   /** What its approved payments add up to (what really arrived), and how many (mockup web-51). */
   paidTotalCents: number
   paymentsCount: number
@@ -152,28 +157,15 @@ export async function billingFactsOf(executor: Executor, tenantId: string): Prom
 
 /**
  * Whether a company is suspended right now (only while the rule is enforced): with a plan, for not
- * paying; without one, once its trial is over. A company with neither is left alone.
+ * paying; without one, once its free plan is over. A company with neither is left alone.
  */
 export async function unpaidAndSuspended(executor: Executor, tenantId: string, today = caracasToday()): Promise<boolean> {
   if (!billingEnforced()) return false
   const facts = await billingFactsOf(executor, tenantId)
   if (facts) return billingState(facts, today) === 'suspended'
   if (exemptOn(await exemptionOf(executor, tenantId), today)) return false
-  const endsOn = await trialEndOf(executor, tenantId)
-  return endsOn !== null && trialOver(endsOn, today)
-}
-
-async function trialEndOf(executor: Executor, tenantId: string): Promise<string | null> {
-  const [trial] = await executor.select({ endsOn: companyTrials.endsOn }).from(companyTrials).where(eq(companyTrials.tenantId, tenantId))
-  return trial?.endsOn ?? null
-}
-
-/**
- * A company that goes live gets its days to choose a plan, counted from today. Only the first time:
- * a company suspended and live again keeps the trial it had.
- */
-export async function startTrial(executor: Executor, tenantId: string, today = caracasToday()): Promise<void> {
-  await executor.insert(companyTrials).values({ tenantId, endsOn: trialEndsOn(today) }).onConflictDoNothing()
+  const freePlan = await freePlanOf(executor, tenantId)
+  return freePlan !== null && freePlanOver(freePlan, today)
 }
 
 /**
@@ -289,12 +281,14 @@ export class SubscriptionService {
     }
   }
 
-  /** The company's Suscripción: its subscription, its trial while it has none, and Vortomi's rate. */
+  /** The company's Suscripción: its subscription, its free plan while it has none, and Vortomi's rate. */
   async companyView(tenantId: string): Promise<CompanySubscriptionView> {
     const subscription = await this.view(tenantId)
+    const freePlan = await freePlanOf(this.db, tenantId)
     return {
       subscription,
-      trialEndsOn: await trialEndOf(this.db, tenantId),
+      trialEndsOn: freePlan?.endsOn ?? null,
+      freePlan: freePlan && { name: freePlan.name, days: freePlan.days, benefits: freePlan.benefits },
       exemption: await this.currentExemption(tenantId),
       enforced: billingEnforced(),
       rate: subscription ? subscription.rate : await this.rate(),
@@ -329,6 +323,9 @@ export class SubscriptionService {
         reviewCents: sql<number>`coalesce((select p.amount_usd_cents from subscription_payments p where p.company_id = ${tenants.id} and p.status = 'in_review'), 0)::int`,
         exemptReason: companyExemptions.reason,
         exemptEndsOn: companyExemptions.endsOn,
+        freeName: companyTrials.planName,
+        freeDays: companyTrials.days,
+        freeEndsOn: companyTrials.endsOn,
         paidTotalCents: sql<number>`coalesce((select sum(coalesce(p.received_usd_cents, p.amount_usd_cents)) from subscription_payments p where p.company_id = ${tenants.id} and p.status = 'approved'), 0)::int`,
         paymentsCount: sql<number>`(select count(*) from subscription_payments p where p.company_id = ${tenants.id} and p.status = 'approved')::int`,
         lastPaid: sql<{ paidOn: string; cents: number } | null>`(select json_build_object('paidOn', p.paid_on, 'cents', coalesce(p.received_usd_cents, p.amount_usd_cents)) from subscription_payments p where p.company_id = ${tenants.id} and p.status = 'approved' order by p.paid_on desc, p.submitted_at desc limit 1)`,
@@ -336,6 +333,7 @@ export class SubscriptionService {
       .from(tenants)
       .leftJoin(companySubscriptions, eq(companySubscriptions.tenantId, tenants.id))
       .leftJoin(companyExemptions, eq(companyExemptions.tenantId, tenants.id))
+      .leftJoin(companyTrials, eq(companyTrials.tenantId, tenants.id))
       .leftJoin(platformPlans, eq(platformPlans.id, companySubscriptions.planId))
       .where(ne(tenants.status, 'draft'))
       .orderBy(asc(tenants.name))
@@ -344,6 +342,7 @@ export class SubscriptionService {
       const exemption = r.exemptReason ? { reason: r.exemptReason, endsOn: r.exemptEndsOn } : null
       const exempt = exemptOn(exemption, today)
       const nextDueOn = r.nextDueOn ? dueAfterExemption(r.nextDueOn, exemption) : null
+      const freePlan = r.freeName !== null && !r.planName ? { name: r.freeName, days: r.freeDays, endsOn: r.freeEndsOn } : null
       const facts = nextDueOn ? { billingDay: r.billingDay, nextDueOn, owedCents: r.owedCents, reviewCents: r.reviewCents, exemption } : null
       return {
         tenantId: r.tenantId,
@@ -355,6 +354,7 @@ export class SubscriptionService {
         owedCents: r.owedCents,
         state: exempt ? 'exempt' : facts ? billingState(facts, today) : 'none',
         exemption: exempt ? exemption : null,
+        freePlan: freePlan && !freePlanOver(freePlan, today) ? freePlan : null,
         paidTotalCents: r.paidTotalCents,
         paymentsCount: r.paymentsCount,
         lastPaidOn: r.lastPaid?.paidOn ?? null,

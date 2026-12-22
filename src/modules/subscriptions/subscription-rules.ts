@@ -75,13 +75,10 @@ export function billingState(facts: BillingFacts, today: string): BillingState {
   return daysBetween(today, facts.nextDueOn) < SOON_DAYS ? 'due_soon' : 'active'
 }
 
-/** Days a live company may use Vortomi before choosing a plan, the day it goes live included. */
-export const TRIAL_DAYS = 7
+/** The last day of a free plan of `days` that starts today, today included. */
+export const freePlanEndsOn = (startsOn: string, days: number): string => addDays(startsOn, days - 1)
 
-/** The last day of a trial that starts today. */
-export const trialEndsOn = (startsOn: string): string => addDays(startsOn, TRIAL_DAYS - 1)
-
-/** A company without a plan is suspended from 00:00 of the day after its trial's last day. */
+/** A company without a paid plan is suspended from 00:00 of the day after its free plan's last day. */
 export const trialOver = (endsOn: string, today: string): boolean => today > endsOn
 
 /** A plan paid for `months`: its discount tier («from» 1, 3, 6 or 12) on the base price of every month. */

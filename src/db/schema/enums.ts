@@ -4,8 +4,8 @@
  * arrays and the application derives its types from them.
  */
 
-// awaiting_owner: the invited admin connects the first number themselves («Conectar con WhatsApp»); the company goes live then.
-export const TENANT_STATUSES = ['draft', 'awaiting_channel', 'awaiting_owner', 'active', 'suspended', 'cancelled'] as const
+// active does not ask for a number: a company works from its sign-up and connects its WhatsApp later (Canales y equipo).
+export const TENANT_STATUSES = ['draft', 'awaiting_channel', 'active', 'suspended', 'cancelled'] as const
 export type TenantStatus = (typeof TENANT_STATUSES)[number]
 
 export const TENANT_PLANS = ['internal', 'basic', 'team'] as const

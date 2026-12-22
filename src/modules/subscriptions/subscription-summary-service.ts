@@ -3,7 +3,6 @@ import { z } from 'zod'
 import type { Database } from '../../db/client.ts'
 import {
   companySubscriptions,
-  companyTrials,
   platformPlans,
   subscriptionCharges,
   subscriptionPayments,
@@ -140,9 +139,8 @@ export class SubscriptionSummaryService {
     const recurringCents = await this.recurring(rows)
     const overdue = rows.filter((r) => r.state === 'grace' || r.state === 'suspended')
     const count = (states: string[]) => rows.filter((r) => states.includes(r.state)).length
-    const trials = await this.activeTrials(today)
-    const noPlanIds = rows.filter((r) => r.state === 'none').map((r) => r.tenantId)
-    const inTrial = noPlanIds.filter((id) => trials.has(id)).length
+    const noPlan = rows.filter((r) => r.state === 'none')
+    const onFreePlan = noPlan.filter((r) => r.freePlan).length
     const horizon = addDays(today, UPCOMING_DAYS)
     const upcoming = rows
       .filter((r) => r.nextDueOn && r.state !== 'exempt' && r.state !== 'none' && r.nextDueOn >= today && r.nextDueOn <= horizon)
@@ -160,8 +158,8 @@ export class SubscriptionSummaryService {
         awaitingFirst: count(['awaiting_first_payment']),
         overdue: overdue.length,
         exempt: count(['exempt']),
-        trial: inTrial,
-        noPlan: noPlanIds.length - inTrial,
+        trial: onFreePlan,
+        noPlan: noPlan.length - onFreePlan,
       },
       walletCents,
       review,
@@ -328,11 +326,6 @@ export class SubscriptionSummaryService {
       .from(companySubscriptions)
       .innerJoin(platformPlans, eq(platformPlans.id, companySubscriptions.planId))
     return new Map(rows.map((r) => [r.tenantId, r.priceCents]))
-  }
-
-  private async activeTrials(today: string): Promise<Set<string>> {
-    const rows = await this.db.select({ tenantId: companyTrials.tenantId }).from(companyTrials).where(gte(companyTrials.endsOn, today))
-    return new Set(rows.map((r) => r.tenantId))
   }
 
   private recent(limit: number): Promise<RecentPayment[]> {

@@ -63,6 +63,7 @@ export function platformAlerts(f: AlertFacts): PlatformAlert[] {
   const live = f.tenants.filter((t) => t.status !== 'cancelled')
   const tenant = new Map(live.map((t) => [t.id, t]))
   const channel = new Map(f.channels.map((c) => [c.id, c]))
+  const withNumber = new Set(f.channels.map((c) => c.tenantId))
   const at = (date: Date | null) => (date ? date.toISOString() : null)
   const ofTenant = (tenantId: string) => ({ tenantId, tenantName: tenant.get(tenantId)?.name ?? null })
   const ofChannel = (id: string) => {
@@ -82,10 +83,12 @@ export function platformAlerts(f: AlertFacts): PlatformAlert[] {
   }
 
   for (const t of live) {
-    const unfinished = t.status === 'draft' || t.status === 'awaiting_channel' || t.status === 'awaiting_owner'
+    // Live but without a number yet: nothing reaches it until its owner connects one.
+    const withoutNumber = t.status === 'active' && !withNumber.has(t.id)
+    const unfinished = t.status === 'draft' || t.status === 'awaiting_channel' || withoutNumber
     const days = Math.floor((f.now.getTime() - t.createdAt.getTime()) / DAY_MS)
     if (unfinished && days >= ALERT_LIMITS.stalledOnboardingDays) {
-      alerts.push({ ...ofTenant(t.id), channelId: null, channelLabel: null, id: `${t.id}:onboarding`, kind: 'onboarding_stalled', severity: 'warning', category: 'onboarding', since: at(t.createdAt), facts: { days, waitingOwner: t.status === 'awaiting_owner' ? 1 : 0 } })
+      alerts.push({ ...ofTenant(t.id), channelId: null, channelLabel: null, id: `${t.id}:onboarding`, kind: 'onboarding_stalled', severity: 'warning', category: 'onboarding', since: at(t.createdAt), facts: { days, waitingOwner: withoutNumber ? 1 : 0 } })
     }
   }
 

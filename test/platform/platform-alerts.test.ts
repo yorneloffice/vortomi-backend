@@ -39,6 +39,12 @@ describe('the rules', () => {
     expect(platformAlerts(empty)).toEqual([])
   })
 
+  it('a live company still without a number after days is worth a call; a recent one is not', () => {
+    const bare = (days: number) => platformAlerts({ ...empty, channels: [], inbound: [], tenants: [{ id: 't1', name: 'Caprichos', status: 'active', createdAt: ago(days) }] })
+    expect(bare(5)).toMatchObject([{ kind: 'onboarding_stalled', facts: { days: 5, waitingOwner: 1 } }])
+    expect(bare(1)).toEqual([])
+  })
+
   it('the agent: 80 % is a warning, the whole cap is critical', () => {
     expect(platformAlerts({ ...empty, agentUsage: [{ tenantId: 't1', replies: 820 }] })).toMatchObject([{ kind: 'agent_cap_near', severity: 'warning', facts: { replies: 820, cap: 1000 } }])
     expect(platformAlerts({ ...empty, agentUsage: [{ tenantId: 't1', replies: 1000 }] })).toMatchObject([{ kind: 'agent_cap_reached', severity: 'critical' }])

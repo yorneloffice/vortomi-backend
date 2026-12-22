@@ -20,14 +20,14 @@ import { TagNotFoundError } from '../modules/contacts/tag-service.ts'
 import { CustomFieldNotFoundError, FieldLimitError, InvalidCustomFieldError } from '../modules/custom-fields/custom-field-service.ts'
 import { InvalidCustomValueError } from '../modules/custom-fields/custom-values.ts'
 import { UnknownBusinessTypeError } from '../modules/setup/setup-service.ts'
-import { NoChannelError, NotADraftError, NotDiscardableError, TenantNotFoundError, WabaTakenError } from '../modules/platform/tenant-admin-service.ts'
+import { NotADraftError, NotDiscardableError, TenantNotFoundError, WabaTakenError } from '../modules/platform/tenant-admin-service.ts'
 import { TokenRequiredError } from '../modules/platform/channel-admin-service.ts'
 import { MetaRefusedError, NumberNotInAccountError, NumberTakenError } from '../modules/platform/channel-errors.ts'
 import { AlreadyPlatformAdminError, NotOnYourselfError, PlatformAdminNotFoundError, StaffSessionNotFoundError } from '../modules/platform/platform-team-service.ts'
 import { ChannelNotFoundError, ChannelRemovedError } from '../modules/team/channel-list.ts'
 import { ChannelRemovalError } from '../modules/channels/channel-removal.ts'
 import { MemberEmailError } from '../modules/platform/member-email-service.ts'
-import { SignupCodeRejectedError, SignupGrantMismatchError, SignupUnavailableError } from '../modules/channels/channel-signup-service.ts'
+import { SignupCodeRejectedError, SignupGrantMismatchError, SignupNumberUnclearError, SignupUnavailableError } from '../modules/channels/channel-signup-service.ts'
 import {
   AlreadyMemberError,
   InvitationEmailMismatchError,
@@ -88,7 +88,6 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
   [FractionalStockError, 409, 'fractional_stock'],
   [MemberNotFoundError, 404, 'member_not_found'],
   [TenantNotFoundError, 404, 'tenant_not_found'],
-  [NoChannelError, 409, 'no_channel'],
   [WabaTakenError, 409, 'waba_taken'],
   [NotDiscardableError, 409, 'not_discardable'],
   [NotADraftError, 409, 'not_a_draft'],
@@ -103,6 +102,7 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
   [SignupUnavailableError, 409, 'signup_unavailable'],
   [SignupCodeRejectedError, 422, 'signup_code_rejected'],
   [SignupGrantMismatchError, 422, 'signup_grant_mismatch'],
+  [SignupNumberUnclearError, 422, 'signup_number_unclear'],
   [InvitationNotFoundError, 404, 'invitation_not_found'],
   [InvitationExpiredError, 410, 'invitation_expired'],
   [InvitationEmailMismatchError, 403, 'invitation_email_mismatch'],

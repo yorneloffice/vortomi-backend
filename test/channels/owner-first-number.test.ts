@@ -1,10 +1,10 @@
-// A brand-new company connects its first number by itself: our console creates it and invites its
-// owner (the company waits for them), the owner can only reach «Conectar con WhatsApp» until then,
-// and the company goes live the moment the number is in (decided 17 Nov 2026), with nobody of ours.
+// A brand-new company works without a number (decided 22 Dec 2026): our console signs it up and
+// invites its owner, who enters the whole panel at once and connects the WhatsApp later, in
+// Canales y equipo. Its days to choose a plan start with that first number, not before.
 import type { FastifyInstance } from 'fastify'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { tenants } from '../../src/db/schema/index.ts'
+import { companyTrials, tenants } from '../../src/db/schema/index.ts'
 import type { BusinessTokenExchange, TokenGrant } from '../../src/modules/whatsapp/meta-oauth.client.ts'
 import { FakeWabaDirectory, buildTestApp } from '../helpers/app.ts'
 import { bearer, seedMembership, seedUser } from '../helpers/auth.ts'
@@ -47,6 +47,7 @@ const console_ = async (method: 'POST' | 'GET', path: string, payload?: object) 
   app.inject({ method, url: `/api/platform${path}`, headers: await bearer(who.staff, { aal: 'aal2' }), ...(payload ? { payload } : {}) })
 const panel = async (method: 'GET' | 'POST', path: string, userId = who.owner, payload?: object) =>
   app.inject({ method, url: `/api/tenants/${tenantId}${path}`, headers: await bearer(userId), ...(payload ? { payload } : {}) })
+const trialOf = async (id: string) => (await t.db.select({ endsOn: companyTrials.endsOn }).from(companyTrials).where(eq(companyTrials.tenantId, id)))[0]?.endsOn ?? null
 const statusOf = async (id: string) => (await t.db.select({ status: tenants.status }).from(tenants).where(eq(tenants.id, id)))[0]!.status
 
 beforeAll(async () => {
@@ -69,14 +70,15 @@ afterAll(async () => {
   await t.close()
 })
 
-describe('our console asks the owner to connect the first number', () => {
-  it('invites the owner as admin and the company waits for them', async () => {
+describe('our console signs the company up without a number', () => {
+  it('invites the owner as admin and the company is live, with no trial running yet', async () => {
     const invited = await console_('POST', `/tenants/${tenantId}/owner-invitation`, { name: 'Pedro Ramírez', email: 'pedro@example.com' })
     expect(invited.statusCode).toBe(201)
     const body = invited.json<{ token: string; role: string }>()
     expect(body.role).toBe('admin')
     expect(body.token.length).toBeGreaterThan(20)
-    expect(await statusOf(tenantId)).toBe('awaiting_owner')
+    expect(await statusOf(tenantId)).toBe('active')
+    expect(await trialOf(tenantId)).toBeNull()
   })
 
   it('only from a draft without a number: not twice, not a working company', async () => {
@@ -85,7 +87,7 @@ describe('our console asks the owner to connect the first number', () => {
   })
 })
 
-describe('until the number is in, the owner reaches only «Conectar con WhatsApp»', () => {
+describe('before it has a number', () => {
   beforeAll(async () => {
     // As if the owner accepted the invitation (the accept flow itself is tested in team tests).
     await seedMembership(t.db, tenantId, who.owner, { role: 'admin' })
@@ -96,9 +98,8 @@ describe('until the number is in, the owner reaches only «Conectar con WhatsApp
     expect((await panel('GET', '/channels/signup')).json()).toMatchObject({ available: true, appId: APP_ID })
   })
 
-  it('nothing else of the company opens, and not for someone who is not its admin', async () => {
-    expect((await panel('GET', '/team')).json()).toEqual({ error: 'company_unavailable' })
-    expect((await panel('GET', '/conversations')).json()).toEqual({ error: 'company_unavailable' })
+  it('the whole panel opens, and only an admin may connect a number', async () => {
+    for (const path of ['/me', '/team', '/channels', '/conversations', '/settings', '/templates']) expect((await panel('GET', path)).statusCode, path).toBe(200)
     expect((await panel('GET', '/channels/signup', who.agent)).json()).toEqual({ error: 'admin_required' })
   })
 
@@ -111,16 +112,29 @@ describe('until the number is in, the owner reaches only «Conectar con WhatsApp
 })
 
 describe('connecting the first number', () => {
-  it('the company goes live by itself and the whole panel opens', async () => {
+  it('adds it and starts the days to choose a plan', async () => {
     const connected = await panel('POST', '/channels/signup', who.owner, { code: 'good-owner-code', wabaId: WABA, phoneNumberId: NUMBER })
     expect(connected.statusCode).toBe(201)
-    expect(connected.json()).toMatchObject({ activated: true, coexistence: true, displayNumber: '+58 412-555-0188' })
-    expect(await statusOf(tenantId)).toBe('active')
-    expect((await panel('GET', '/team')).statusCode).toBe(200)
+    expect(connected.json()).toMatchObject({ coexistence: true, displayNumber: '+58 412-555-0188' })
+    expect(await trialOf(tenantId)).not.toBeNull()
   })
 
-  it('a second number of a live company activates nothing again', async () => {
-    const again = await panel('POST', '/channels/signup', who.owner, { code: 'good-owner-code-2', wabaId: WABA, phoneNumberId: NUMBER })
-    expect(again.json()).toMatchObject({ activated: false })
+  it('connecting it again never restarts them', async () => {
+    await t.db.update(companyTrials).set({ endsOn: '2026-12-01' }).where(eq(companyTrials.tenantId, tenantId))
+    expect((await panel('POST', '/channels/signup', who.owner, { code: 'good-owner-code-2', wabaId: WABA, phoneNumberId: NUMBER })).statusCode).toBe(201)
+    expect(await trialOf(tenantId)).toBe('2026-12-01')
+  })
+})
+
+describe('suspending and opening again', () => {
+  it('a company without a number can be opened again, and its trial still waits', async () => {
+    const bare = (await console_('POST', '/tenants', { ...company, name: 'Sin Número' })).json<{ id: string }>().id
+    await console_('POST', `/tenants/${bare}/owner-invitation`, { name: 'Ana', email: 'ana@example.com' })
+    for (const status of ['suspended', 'active']) {
+      const changed = await app.inject({ method: 'PUT', url: `/api/platform/tenants/${bare}/status`, headers: await bearer(who.staff, { aal: 'aal2' }), payload: { status } })
+      expect(changed.statusCode).toBeLessThan(300)
+    }
+    expect(await statusOf(bare)).toBe('active')
+    expect(await trialOf(bare)).toBeNull()
   })
 })
