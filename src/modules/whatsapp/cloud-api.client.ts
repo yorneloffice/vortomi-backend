@@ -138,6 +138,8 @@ export class WhatsAppApiError extends Error {
     message: string,
     readonly httpStatus: number | null,
     readonly metaCode: number | null,
+    /** Tells apart what one code covers (the signup's code 100 may be expired, used or a wrong address). */
+    readonly metaSubcode: number | null = null,
   ) {
     super(message)
     this.name = 'WhatsAppApiError'

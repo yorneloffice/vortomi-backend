@@ -26,8 +26,15 @@ class FakeExchange implements BusinessTokenExchange {
   grant: TokenGrant = { appId: APP_ID, valid: true, expiresAt: EXPIRES, wabaIds: [WABA] }
   private readonly used = new Set<string>()
 
-  exchangeCode(code: string): Promise<string> {
-    if (!code.startsWith('good-') || this.used.has(code)) return Promise.reject(new WhatsAppApiError('Invalid code', 400, 100))
+  /** What Meta answers instead of a token, by the address it was given; null: it takes any. */
+  refuses: ((redirectUri: string | undefined) => WhatsAppApiError | null) | null = null
+  readonly addresses: (string | undefined)[] = []
+
+  exchangeCode(code: string, redirectUri?: string): Promise<string> {
+    this.addresses.push(redirectUri)
+    const refusal = this.refuses?.(redirectUri)
+    if (refusal) return Promise.reject(refusal)
+    if (!code.startsWith('good-') || this.used.has(code)) return Promise.reject(new WhatsAppApiError('Invalid code', 400, 100, 36009))
     this.used.add(code)
     return Promise.resolve(TOKEN)
   }
@@ -73,6 +80,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   exchange.grant = { appId: APP_ID, valid: true, expiresAt: EXPIRES, wabaIds: [WABA] }
+  exchange.refuses = null
+  exchange.addresses.length = 0
 })
 
 describe('who may connect a number', () => {
@@ -175,6 +184,43 @@ describe('Meta finishing with the account only, without saying the number', () =
   it('never guesses between several, nor uses an account that was not granted', async () => {
     expect((await finishWithout(WABA)).json()).toEqual({ error: 'signup_number_unclear' })
     expect((await finishWithout(SINGLE)).json()).toEqual({ error: 'signup_grant_mismatch' })
+  })
+})
+
+describe('the address Meta\'s window was opened with', () => {
+  const ADDRESS = 'https://staticxx.facebook.com/x/connect/xd_arbiter/?version=46#cb=f1&domain=vortomi.test&relation=opener&frame=f2'
+  const mismatch = () => new WhatsAppApiError('Meta rejected the request (400)', 400, 100, 36008)
+
+  it('goes back to Meta with the code, exactly as it was', async () => {
+    exchange.refuses = (address) => (address === ADDRESS ? null : mismatch())
+    expect((await connect(NEW_NUMBER, { redirectUri: ADDRESS })).statusCode).toBe(201)
+    expect(exchange.addresses).toEqual([ADDRESS])
+  })
+
+  it('if Meta does not want it, the code is tried without it', async () => {
+    exchange.refuses = (address) => (address ? mismatch() : null)
+    expect((await connect(NEW_NUMBER, { redirectUri: ADDRESS })).statusCode).toBe(201)
+    expect(exchange.addresses).toEqual([ADDRESS, undefined])
+  })
+
+  it('an address that is not Meta\'s is never sent', async () => {
+    for (const redirectUri of ['https://evilfacebook.com/x', 'http://staticxx.facebook.com/x', 'https://a:b@staticxx.facebook.com/x', 'nothing']) {
+      expect((await connect(NEW_NUMBER, { redirectUri })).statusCode).toBe(201)
+    }
+    expect(exchange.addresses).toEqual([undefined, undefined, undefined, undefined])
+  })
+
+  it('each reason of Meta has its own answer', async () => {
+    const reasons: [WhatsAppApiError, string][] = [
+      [new WhatsAppApiError('x', 400, 100, 36007), 'signup_code_rejected'],
+      [mismatch(), 'signup_address_mismatch'],
+      [new WhatsAppApiError('x', 400, 1), 'signup_app_rejected'],
+      [new WhatsAppApiError('x', null, null), 'signup_exchange_failed'],
+    ]
+    for (const [refusal, error] of reasons) {
+      exchange.refuses = () => refusal
+      expect((await connect(NEW_NUMBER, { redirectUri: ADDRESS })).json()).toEqual({ error })
+    }
   })
 })
 

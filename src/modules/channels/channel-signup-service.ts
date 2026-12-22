@@ -5,10 +5,11 @@ import type { Database } from '../../db/client.ts'
 import { channelAccounts } from '../../db/schema/index.ts'
 import { NumberNotInAccountError, NumberTakenError, fromMeta } from '../platform/channel-errors.ts'
 import { type TenantAdminService, WabaTakenError } from '../platform/tenant-admin-service.ts'
-import { type AppDataSync, type WabaDirectory, WhatsAppApiError } from '../whatsapp/cloud-api.client.ts'
+import type { AppDataSync, WabaDirectory } from '../whatsapp/cloud-api.client.ts'
 import type { BusinessTokenExchange } from '../whatsapp/meta-oauth.client.ts'
 import type { ChannelCredentials } from './channel-credentials.ts'
 import { startFreePlan } from '../subscriptions/free-plan.ts'
+import { exchangeSignupCode, metaWindowAddress } from './signup-exchange.ts'
 
 /** «Conectar WhatsApp» is not set up on this server (no Embedded Signup app). */
 export class SignupUnavailableError extends Error {
@@ -18,13 +19,6 @@ export class SignupUnavailableError extends Error {
   }
 }
 
-/** Meta did not take the code: expired (it lives 30 seconds), already used or not ours. */
-export class SignupCodeRejectedError extends Error {
-  constructor() {
-    super('Meta did not accept the signup code')
-    this.name = 'SignupCodeRejectedError'
-  }
-}
 
 /** The token is not for our app, or the company did not grant it the account it named. */
 export class SignupGrantMismatchError extends Error {
@@ -50,6 +44,8 @@ export const signupInput = z.object({
   wabaId: digits,
   /** Left out when Meta did not send it: a WhatsApp Business app number may finish with its account only. */
   phoneNumberId: digits.optional(),
+  /** The address Meta's window was opened with: Meta wants the same one back with the code. */
+  redirectUri: metaWindowAddress,
 })
 export type SignupInput = z.infer<typeof signupInput>
 
@@ -92,18 +88,16 @@ export class ChannelSignupService {
       return await this.connectNumber(tenantId, input)
     } catch (error) {
       const { wabaId, phoneNumberId = null } = input
-      this.log.warn({ tenantId, wabaId, phoneNumberId, reason: error instanceof Error ? error.name : 'unknown' }, 'WhatsApp signup not completed')
+      const withAddress = Boolean(input.redirectUri)
+      this.log.warn({ tenantId, wabaId, phoneNumberId, withAddress, reason: error instanceof Error ? error.name : 'unknown' }, 'WhatsApp signup not completed')
       throw error
     }
   }
 
   private async connectNumber(tenantId: string, input: SignupInput): Promise<SignupResult> {
     if (!this.exchange) throw new SignupUnavailableError()
-    // First: the code expires 30 seconds after the owner finished.
-    const token = await this.exchange.exchangeCode(input.code).catch((error: unknown) => {
-      if (error instanceof WhatsAppApiError) throw new SignupCodeRejectedError()
-      throw error
-    })
+    // First: the code expires 5 minutes after Meta issued it.
+    const token = await exchangeSignupCode(this.exchange, input.code, input.redirectUri)
     const grant = await fromMeta(this.exchange.inspect(token))
     if (!grant.valid || grant.appId !== this.exchange.appId || !grant.wabaIds.includes(input.wabaId)) throw new SignupGrantMismatchError()
 

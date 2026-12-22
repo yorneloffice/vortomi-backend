@@ -20,11 +20,18 @@ describe('MetaOAuthClient.exchangeCode', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: APP_ID, client_secret: SECRET, code: 'AQD-code' })
   })
 
+  it('sends back the address Meta\'s window was opened with, whole', async () => {
+    const { client, fetchFn } = clientReturning(200, { access_token: TOKEN })
+    const address = 'https://staticxx.facebook.com/x/connect/xd_arbiter/?version=46#cb=f1&domain=vortomi.test&relation=opener&frame=f2'
+    await client.exchangeCode('AQD-code', address)
+    expect(new URL(fetchFn.mock.calls[0]![0]).searchParams.get('redirect_uri')).toBe(address)
+  })
+
   it('a refused code says only Meta\'s status and code: never the secret or the code', async () => {
-    const { client } = clientReturning(400, { error: { message: `Invalid code AQD-code for ${SECRET}`, code: 100 } })
+    const { client } = clientReturning(400, { error: { message: `Invalid code AQD-code for ${SECRET}`, code: 100, error_subcode: 36008 } })
     const error = await client.exchangeCode('AQD-code').catch((e: unknown) => e)
     expect(error).toBeInstanceOf(WhatsAppApiError)
-    expect(error).toMatchObject({ httpStatus: 400, metaCode: 100 })
+    expect(error).toMatchObject({ httpStatus: 400, metaCode: 100, metaSubcode: 36008 })
     expect((error as Error).message).not.toContain(SECRET)
     expect((error as Error).message).not.toContain('AQD-code')
   })

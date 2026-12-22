@@ -15,7 +15,8 @@ export interface TokenGrant {
 export interface BusinessTokenExchange {
   /** The app the tokens must belong to. */
   readonly appId: string
-  exchangeCode(code: string): Promise<string>
+  /** `redirectUri`: the one Meta's window was opened with; left out when the panel could not read it. */
+  exchangeCode(code: string, redirectUri?: string): Promise<string>
   inspect(accessToken: string): Promise<TokenGrant>
 }
 
@@ -30,13 +31,15 @@ const debugResponseSchema = z.object({
   }),
 })
 
+const errorResponseSchema = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional() }) })
+
 const WABA_SCOPES = new Set(['whatsapp_business_management', 'whatsapp_business_messaging'])
 const REQUEST_TIMEOUT_MS = 15_000
 
 /**
  * The two Graph calls of the app itself (not of a company's number): exchanging the signup code and
  * reading a token's grant. They carry the app secret, so nothing about the request is ever put in an
- * error: only Meta's status and code.
+ * error: only Meta's status, code and subcode.
  */
 export class MetaOAuthClient implements BusinessTokenExchange {
   constructor(
@@ -46,9 +49,9 @@ export class MetaOAuthClient implements BusinessTokenExchange {
     private readonly fetchFn: typeof fetch = fetch,
   ) {}
 
-  /** The code lives 30 seconds and works once. */
-  async exchangeCode(code: string): Promise<string> {
-    const query = new URLSearchParams({ client_id: this.appId, client_secret: this.appSecret, code })
+  /** The code lives 5 minutes and works once. */
+  async exchangeCode(code: string, redirectUri?: string): Promise<string> {
+    const query = new URLSearchParams({ client_id: this.appId, client_secret: this.appSecret, code, ...(redirectUri ? { redirect_uri: redirectUri } : {}) })
     const parsed = tokenResponseSchema.safeParse(await this.get(`oauth/access_token?${query.toString()}`))
     if (!parsed.success) throw new WhatsAppApiError('Meta returned no access token', null, null)
     return parsed.data.access_token
@@ -72,8 +75,9 @@ export class MetaOAuthClient implements BusinessTokenExchange {
     }
     const json: unknown = await response.json().catch(() => null)
     if (!response.ok) {
-      const code = z.object({ error: z.object({ code: z.number() }) }).safeParse(json)
-      throw new WhatsAppApiError(`Meta rejected the request (${response.status})`, response.status, code.success ? code.data.error.code : null)
+      const refusal = errorResponseSchema.safeParse(json)
+      const { code = null, error_subcode: subcode = null } = refusal.success ? refusal.data.error : {}
+      throw new WhatsAppApiError(`Meta rejected the request (${response.status})`, response.status, code, subcode)
     }
     return json
   }

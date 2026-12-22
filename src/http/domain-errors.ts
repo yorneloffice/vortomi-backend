@@ -27,7 +27,8 @@ import { AlreadyPlatformAdminError, NotOnYourselfError, PlatformAdminNotFoundErr
 import { ChannelNotFoundError, ChannelRemovedError } from '../modules/team/channel-list.ts'
 import { ChannelRemovalError } from '../modules/channels/channel-removal.ts'
 import { MemberEmailError } from '../modules/platform/member-email-service.ts'
-import { SignupCodeRejectedError, SignupGrantMismatchError, SignupNumberUnclearError, SignupUnavailableError } from '../modules/channels/channel-signup-service.ts'
+import { SignupExchangeError } from '../modules/channels/signup-exchange.ts'
+import { SignupGrantMismatchError, SignupNumberUnclearError, SignupUnavailableError } from '../modules/channels/channel-signup-service.ts'
 import {
   AlreadyMemberError,
   InvitationEmailMismatchError,
@@ -100,7 +101,6 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
   [ChannelNotFoundError, 404, 'channel_not_found'],
   [ChannelRemovedError, 409, 'channel_removed'],
   [SignupUnavailableError, 409, 'signup_unavailable'],
-  [SignupCodeRejectedError, 422, 'signup_code_rejected'],
   [SignupGrantMismatchError, 422, 'signup_grant_mismatch'],
   [SignupNumberUnclearError, 422, 'signup_number_unclear'],
   [InvitationNotFoundError, 404, 'invitation_not_found'],
@@ -214,6 +214,7 @@ export function toApiError(error: unknown): ApiError | null {
   if (error instanceof ApiError) return error
   // Why Meta refused is the code; Meta's own message goes to the server log only.
   if (error instanceof MetaRefusedError) return new ApiError(422, error.code, error.message, error.detail)
+  if (error instanceof SignupExchangeError) return new ApiError(422, error.code, error.message, error.detail)
   // A payment to Vortomi that breaks a rule says which (documentations/18 §5).
   if (error instanceof PaymentRuleError) return new ApiError(error.status, error.code, error.message)
   if (error instanceof PaymentFormError) return new ApiError(422, error.code, error.message)
