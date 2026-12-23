@@ -28,10 +28,13 @@ export async function humanPauseMs(scope: TenantScope): Promise<number> {
  * Someone of the company wrote to the customer: a member of the team from the panel (`byUserId`), or
  * the owner from the WhatsApp Business app (null). The agent leaves the conversation to them for the
  * company's waiting time from that message. Only moves forward, so an older message arriving late
- * shortens nothing; the one who wrote last is the one it waits for.
+ * shortens nothing; the one who wrote last is the one it waits for. A company that chose «Nunca» gets
+ * no pause at all.
  */
 export async function pauseAgent(scope: TenantScope, conversationId: string, writtenAt: Date, byUserId: string | null): Promise<void> {
-  const until = new Date(writtenAt.getTime() + (await humanPauseMs(scope))).toISOString()
+  const pauseMs = await humanPauseMs(scope)
+  if (pauseMs === 0) return
+  const until = new Date(writtenAt.getTime() + pauseMs).toISOString()
   await scope.tx
     .update(conversations)
     .set({

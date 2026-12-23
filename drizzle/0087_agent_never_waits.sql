@@ -1,0 +1,2 @@
+ALTER TABLE "agent_settings" DROP CONSTRAINT "agent_settings_human_pause_minutes_check";--> statement-breakpoint
+ALTER TABLE "agent_settings" ADD CONSTRAINT "agent_settings_human_pause_minutes_check" CHECK ("agent_settings"."human_pause_minutes" in (0, 5, 10, 15, 30, 60));

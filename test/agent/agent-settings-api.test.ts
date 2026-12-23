@@ -36,7 +36,8 @@ describe('how long the agent waits after someone of the company writes', () => {
     expect((await put(settings)).json()).toMatchObject({ humanPauseMinutes: 30 })
   })
 
-  it('takes only the listed choices, 1 hour at most', async () => {
+  it('takes only the listed choices, from never to 1 hour', async () => {
+    expect((await put({ ...settings, humanPauseMinutes: 0 })).json()).toMatchObject({ humanPauseMinutes: 0 })
     expect((await put({ ...settings, humanPauseMinutes: 5 })).json()).toMatchObject({ humanPauseMinutes: 5 })
     expect((await put({ ...settings, humanPauseMinutes: 60 })).json()).toMatchObject({ humanPauseMinutes: 60 })
     expect((await put({ ...settings, humanPauseMinutes: 45 })).json()).toEqual({ error: 'invalid_request' })

@@ -423,6 +423,21 @@ describe('the company\'s waiting time (Ajustes → Agente)', () => {
   })
 })
 
+describe('a company whose agent never waits («Nunca»)', () => {
+  beforeAll(() => t.db.update(agentSettings).set({ humanPauseMinutes: 0 }).where(eq(agentSettings.tenantId, a.tenantId)))
+  afterAll(() => t.db.update(agentSettings).set({ humanPauseMinutes: 30 }).where(eq(agentSettings.tenantId, a.tenantId)))
+
+  it('answers the customer\'s next message right after someone of the company wrote', async () => {
+    const { conversationId } = await customerWrites('584125559301')
+    await withTenant(t.db, a.tenantId, (scope) => pauseAgent(scope, conversationId, new Date(NOW.getTime() - 1_000), null))
+    const [row] = await t.db.select({ until: conversations.agentPausedUntil }).from(conversations).where(eq(conversations.id, conversationId))
+    expect(row).toEqual({ until: null })
+    await customerWrites('584125559301', '¿Y para mañana?')
+    await agentWith(model).answer(a.tenantId, conversationId)
+    expect(await botMessages(conversationId)).toHaveLength(1)
+  })
+})
+
 describe('files the agent cannot see or hear', () => {
   /** A customer of company A sends a file, with or without text. */
   async function customerSends(from: string, type: 'image' | 'audio' | 'document' | 'video' | 'sticker', body: string | null = null) {
