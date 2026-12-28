@@ -168,14 +168,6 @@ export type AgentArea = (typeof AGENT_AREAS)[number]
 export const AREA_MODES = ['answers', 'answers_and_notifies', 'hands_off'] as const
 export type AreaMode = (typeof AREA_MODES)[number]
 
-/**
- * A company's own system the agent reads its catalog from, instead of Vortomi's inventory
- * (modules/catalog-source): 'mapped_v1' is any JSON list, read with the mapping the company
- * confirmed in Ajustes → Inventario; the others are adapters written for one system.
- */
-export const CATALOG_SOURCE_KINDS = ['lacampina_v1', 'mapped_v1'] as const
-export type CatalogSourceKind = (typeof CATALOG_SOURCE_KINDS)[number]
-
 /** What the prices of a company's own API are in. */
 export const CATALOG_CURRENCIES = ['USD', 'VES'] as const
 export type CatalogCurrency = (typeof CATALOG_CURRENCIES)[number]

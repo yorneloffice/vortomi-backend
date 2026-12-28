@@ -1,5 +1,5 @@
 import type { CatalogCurrency } from '../../db/schema/enums.ts'
-import { type FieldChoice, isRecord, parseAmount, textOf, valueAt } from './catalog-mapping.ts'
+import { type FieldChoice, isDay, isRecord, parseAmount, parseRate, textOf, valueAt } from './catalog-mapping.ts'
 
 // Finds, in an answer we have never seen, the list of products and which field is what. It only
 // suggests: the company confirms it in the panel, and from then on the reading is fixed.
@@ -25,6 +25,8 @@ export interface DetectedList {
   listPath: string[]
   count: number
   fields: DetectedField[]
+  /** Amounts of the answer outside its products, where a system says its rate of the day. */
+  general: DetectedField[]
   id: string | null
   suggestion: FieldSuggestion
 }
@@ -49,12 +51,17 @@ const PRICE = [
 const NOT_THE_PRICE = /(cost|compra|purchase|anterior|old|antes|before|compare|mayor|wholesale|descuento|discount)|(^|_)(iva|tax)(_|$)/
 const STOCK = [/^(stock|existencia|existencias)$/, /(stock|existencia)/, /^(cantidad|quantity|qty|inventario|inventory|disponibles|unidades)/]
 const AVAILABLE = [/^(disponible|available|in_stock|instock|en_stock)$/, /(disponible|available)/, /^(activo|active|habilitado|enabled|visible)$/]
+/** What tells alike products apart, from the most to the least telling. */
+const DETAIL = [/^(talla|size)$/, /^(presentacion|presentation|variante|variant)$/, /^(tamano|medida|formato)$/, /^(tipo|type)$/, /^(unidad|unit)$/, /^(modelo|model|color)$/]
+const RATE = [/(tasa|rate|bcv|cambio)/, /^(dolar|dollar|usd)(_|$)/]
+const NOT_THE_RATE = /(iva|tax|impuesto|interes|interest|descuento|discount|euro?s?)(_|$)/
+const DATE = /(fecha|date|updated|actualiz)/
 const ID = [/^_?id$/, /^(codigo|code|sku|uuid|slug|ref|referencia)$/, /^(id|codigo)_|_(id|codigo)$/]
 
 const lastKey = (path: string) => normalized(path.slice(path.lastIndexOf('.') + 1))
 
 /** The best field for a role: by pattern first, then the one nearest to the product itself. */
-function best(fields: DetectedField[], patterns: RegExp[]): string | null {
+function best(fields: readonly { path: string }[], patterns: RegExp[]): string | null {
   let found: { path: string; score: number } | null = null
   for (const field of fields) {
     // By its own key, or by the whole path: { precio: { venta: 6.5 } } reads «precio_venta».
@@ -70,12 +77,16 @@ function best(fields: DetectedField[], patterns: RegExp[]): string | null {
 /** The list of products of an answer, or null when nothing in it looks like one. */
 export function detectList(payload: unknown): DetectedList | null {
   let found: (DetectedList & { score: number }) | null = null
+  const general = generalAmounts(payload)
+  const rate = best(general.filter((f) => !NOT_THE_RATE.test(normalized(f.path)) && parseRate(valueAt(payload, f.path)) !== null), RATE)
   for (const { path, items } of listsIn(payload)) {
     const fields = fieldsOf(items)
     const numbers = fields.filter((f) => f.kind === 'number')
     const texts = fields.filter((f) => f.kind === 'text')
     const name = best(texts, NAME)
-    const price = best(numbers.filter((f) => !NOT_THE_PRICE.test(normalized(f.path))), PRICE)
+    const prices = numbers.filter((f) => !NOT_THE_PRICE.test(normalized(f.path)))
+    const price = best(prices, PRICE)
+    const currency = price ? currencyOf(price, fields) : null
     const score = (price ? 4 : 0) + (name ? 2 : 0) + (numbers.length ? 1 : 0)
     if (!texts.length || !numbers.length) continue
     if (found && (found.score > score || (found.score === score && found.count >= items.length))) continue
@@ -84,13 +95,17 @@ export function detectList(payload: unknown): DetectedList | null {
       listPath: path,
       count: items.length,
       fields,
+      general,
       id: best(fields.filter((f) => f.kind !== 'boolean'), ID),
       suggestion: {
         name,
         price,
-        currency: price ? currencyOf(price, fields) : null,
+        currency,
         stock: best(numbers, STOCK),
         available: best(fields.filter((f) => f.kind === 'boolean'), AVAILABLE),
+        detail: best(fields.filter((f) => f.kind !== 'boolean' && f.path !== name && varies(items, f.path)), DETAIL),
+        rate,
+        otherPrice: rate && price && currency ? inTheOther(currency, prices.filter((f) => f.path !== price)) : null,
       },
     }
   }
@@ -113,9 +128,32 @@ function listsIn(payload: unknown): { path: string[]; items: Record<string, unkn
   return lists
 }
 
-/** The fields of the first products that hold one plain value, with what they hold. */
-function fieldsOf(items: Record<string, unknown>[]): DetectedField[] {
-  const sample = items.slice(0, SAMPLE)
+/** Whether a field says different things of different products: «type: simple» in all of them tells nothing apart. */
+const varies = (items: Record<string, unknown>[], path: string) => new Set(items.slice(0, SAMPLE).map((item) => textOf(valueAt(item, path)))).size > 1
+
+/** The same price in the currency the main one is not in, only when its name says so. */
+function inTheOther(currency: CatalogCurrency, prices: DetectedField[]): string | null {
+  const other = currency === 'USD' ? BOLIVARS : DOLLARS
+  return best(prices.filter((f) => other.test(normalized(f.path))), PRICE)
+}
+
+/** The amounts at the top of an answer, outside every list. */
+function generalAmounts(payload: unknown): DetectedField[] {
+  if (!isRecord(payload)) return []
+  return [...plainPaths([payload])].filter((path) => typeof valueAt(payload, path) !== 'boolean' && parseAmount(valueAt(payload, path)) !== null).map((path) => ({ path, kind: 'number', samples: [sampleOf(valueAt(payload, path))] }))
+}
+
+/** The date said next to a rate («tasa.fecha» for «tasa.valor»), when there is one. */
+export function rateDateBeside(payload: unknown, rate: string): string | null {
+  const parent = rate.slice(0, rate.lastIndexOf('.') + 1)
+  const beside = parent ? valueAt(payload, parent.slice(0, -1)) : payload
+  if (!isRecord(beside)) return null
+  const key = Object.keys(beside).find((k) => !k.includes('.') && DATE.test(normalized(k)) && isDay(beside[k]))
+  return key ? parent + key : null
+}
+
+/** The paths to every plain value of some objects: lists inside them are left out. */
+function plainPaths(objects: Record<string, unknown>[]): Set<string> {
   const paths = new Set<string>()
   const collect = (value: Record<string, unknown>, prefix: string, depth: number) => {
     for (const [key, inner] of Object.entries(value)) {
@@ -127,8 +165,14 @@ function fieldsOf(items: Record<string, unknown>[]): DetectedField[] {
       } else if (inner !== null && inner !== '' && path.length <= 200) paths.add(path)
     }
   }
-  for (const item of sample) collect(item, '', 1)
-  return [...paths].map((path) => {
+  for (const object of objects) collect(object, '', 1)
+  return paths
+}
+
+/** The fields of the first products that hold one plain value, with what they hold. */
+function fieldsOf(items: Record<string, unknown>[]): DetectedField[] {
+  const sample = items.slice(0, SAMPLE)
+  return [...plainPaths(sample)].map((path) => {
     const values = sample.map((item) => valueAt(item, path)).filter((v) => v !== undefined && v !== null && v !== '')
     const kind = values.every((v) => typeof v === 'boolean') ? 'boolean' : values.every((v) => parseAmount(v) !== null) ? 'number' : 'text'
     return { path, kind, samples: items.slice(0, SHOWN).map((item) => sampleOf(valueAt(item, path))) }

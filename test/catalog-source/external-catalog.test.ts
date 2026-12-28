@@ -1,21 +1,22 @@
-// A company's own catalog system (La Campiña's API): read only, normalized, kept in memory so a
-// burst of messages costs it one request, served stale while it fails, and never with the key in
-// anything we log or return. Fixture: the real answer of 29/10/2026 (spec, section 3.4).
+// A company's own system as its catalog: read only, kept in memory so a burst of messages costs it
+// one request, served stale while it fails, and never with the key in anything we log or return.
+// This one gives both prices and its own rate; most give less (mapped-catalog.test.ts).
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { catalogSources } from '../../src/db/schema/index.ts'
+import { type CatalogMapping, catalogSources } from '../../src/db/schema/index.ts'
 import { externalCatalog } from '../../src/modules/agent/agent-catalog.ts'
 import { CredentialCipher } from '../../src/modules/channels/credential-cipher.ts'
 import { CatalogSources } from '../../src/modules/catalog-source/catalog-sources.ts'
 import { CatalogCache } from '../../src/modules/catalog-source/external-catalog.ts'
 import { CatalogSourceError } from '../../src/modules/catalog-source/catalog-read.ts'
-import { readLaCampinaCatalog } from '../../src/modules/catalog-source/lacampina-client.ts'
+import { readMappedCatalog } from '../../src/modules/catalog-source/mapped-client.ts'
+import type { PublicGet, PublicResponse } from '../../src/modules/catalog-source/public-http.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
 import { testCatalogRules } from '../helpers/platform.ts'
 
-const KEY = 'lcp_test_key_that_must_never_leak_0123456789abcd'
-const BASE = 'https://example.test/api/v1'
+const KEY = 'test_key_that_must_never_leak_0123456789abcd'
+const ADDRESS = 'https://example.test/api/v1/productos'
 const FIXTURE = {
   tasa_bcv: { valor: 888.1183, fecha: '2026-10-28T23:10:27.773Z' },
   productos: [
@@ -25,36 +26,39 @@ const FIXTURE = {
     { id: 'p6', nombre: 'Bolsa de Hielo', tipo: 'unidad', precio_usd: 2.0, precio_bs: 1776.24, disponible: false, existencia: 0 },
   ],
 }
-
-/** Plays La Campiña: answers with the fixture (or what a test sets) and counts the requests. */
-function fakeApi(responses: (() => Response)[] = []) {
-  const calls: { url: string; auth: string | null }[] = []
-  const fetchFn = ((url: string, init?: RequestInit) => {
-    calls.push({ url, auth: new Headers(init?.headers).get('authorization') })
-    const next = responses.shift()
-    return Promise.resolve(next ? next() : Response.json(FIXTURE, { headers: { 'x-ratelimit-remaining': '58' } }))
-  }) as typeof fetch
-  return { fetchFn, calls }
+const MAPPING: CatalogMapping = {
+  name: 'nombre', price: 'precio_usd', currency: 'USD', stock: 'existencia', available: 'disponible', detail: 'tipo', otherPrice: 'precio_bs',
+  rate: 'tasa_bcv.valor', rateDate: 'tasa_bcv.fecha', id: 'id', listPath: ['productos'], auth: 'bearer',
 }
 
-describe('reading La Campiña', () => {
-  it('reads the catalog with the key in the header and normalizes it', async () => {
+const ok = (body: unknown, headers: Record<string, string> = {}): PublicResponse => ({ status: 200, headers, body: JSON.stringify(body) })
+const status = (code: number): PublicResponse => ({ status: code, headers: {}, body: '' })
+
+/** Plays the company's system: answers with the fixture (or what a test sets) and counts the requests. */
+function fakeApi(responses: PublicResponse[] = []) {
+  const calls: { url: string; auth: string | undefined }[] = []
+  const get: PublicGet = (url, headers) => {
+    calls.push({ url, auth: headers['authorization'] })
+    return Promise.resolve(responses.shift() ?? ok(FIXTURE, { 'x-ratelimit-remaining': '58' }))
+  }
+  return { get, calls }
+}
+const readFrom = (api: { get: PublicGet }) => () => readMappedCatalog(ADDRESS, KEY, MAPPING, api.get)
+
+describe('reading a system with its own rate', () => {
+  it('reads both prices, the rate and its day, with the key in the header', async () => {
     const api = fakeApi()
-    const { catalog, remaining } = await readLaCampinaCatalog(`${BASE}/`, KEY, api.fetchFn)
-    expect(api.calls).toEqual([{ url: `${BASE}/productos`, auth: `Bearer ${KEY}` }])
+    const { catalog, remaining } = await readFrom(api)()
+    expect(api.calls).toEqual([{ url: ADDRESS, auth: `Bearer ${KEY}` }])
     expect(remaining).toBe(58)
-    expect(catalog.bsPerUsd).toBe(888.1183)
-    expect(catalog.products[0]).toEqual({ id: 'p1', name: 'Recarga 19L', kind: 'refill', priceUsd: 0.9, priceVes: 799.31, available: true, stock: null })
-    expect(catalog.products[2]).toMatchObject({ kind: 'unit', stock: 12 })
+    expect(catalog).toMatchObject({ bsPerUsd: 888.1183, rateDate: '2026-10-28T23:10:27.773Z' })
+    expect(catalog.products[0]).toEqual({ id: 'p1', name: 'Recarga 19L', detail: 'recarga', priceUsd: 0.9, priceVes: 799.31, available: true, stock: null })
+    expect(catalog.products[2]).toMatchObject({ detail: 'unidad', stock: 12 })
   })
 
-  it('retries a 503, refuses a malformed answer, and never puts the key in an error', async () => {
-    const busy = () => new Response('', { status: 503 })
-    expect((await readLaCampinaCatalog(BASE, KEY, fakeApi([busy]).fetchFn)).catalog.products).toHaveLength(4)
-    const errors = await Promise.all([
-      readLaCampinaCatalog(BASE, KEY, fakeApi([() => Response.json({ productos: 'nope' })]).fetchFn).catch((e: unknown) => e),
-      readLaCampinaCatalog(BASE, KEY, fakeApi([() => Response.json({ error: { codigo: 'no_autorizado' } }, { status: 401 })]).fetchFn).catch((e: unknown) => e),
-    ])
+  it('retries a 503, refuses a malformed answer or one without its rate, and never puts the key in an error', async () => {
+    expect((await readFrom(fakeApi([status(503)]))()).catalog.products).toHaveLength(4)
+    const errors = await Promise.all([ok({ productos: 'nope' }), ok({ productos: FIXTURE.productos }), ok({ ...FIXTURE, tasa_bcv: { valor: 0 } }), status(401)].map((answer) => readFrom(fakeApi([answer]))().catch((e: unknown) => e)))
     for (const error of errors) {
       expect(error).toBeInstanceOf(CatalogSourceError)
       expect(JSON.stringify({ message: (error as Error).message, ...(error as object) })).not.toContain(KEY)
@@ -63,40 +67,37 @@ describe('reading La Campiña', () => {
 })
 
 describe('the catalog in memory', () => {
-  const read = (api: ReturnType<typeof fakeApi>) => () => readLaCampinaCatalog(BASE, KEY, api.fetchFn)
-
   it('ten customers at once cost one request; a fresh catalog is not asked again', async () => {
     let now = 0
     const cache = new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10, now: () => now })
     const api = fakeApi()
-    const all = await Promise.all(Array.from({ length: 10 }, () => cache.get('t', read(api))))
+    const all = await Promise.all(Array.from({ length: 10 }, () => cache.get('t', readFrom(api))))
     expect(api.calls).toHaveLength(1)
     expect(all.every((c) => c?.products.length === 4 && !c.stale)).toBe(true)
     now = 60_000
-    await cache.get('t', read(api))
+    await cache.get('t', readFrom(api))
     expect(api.calls).toHaveLength(1)
   })
 
   it('while the system fails, the last catalog is served stale for ten minutes, then nothing', async () => {
     let now = 0
     const cache = new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10, now: () => now })
-    const down = () => new Response('', { status: 500 })
-    const api = fakeApi([() => Response.json(FIXTURE), down, down])
-    await cache.get('t', read(api))
+    const api = fakeApi([ok(FIXTURE), status(500), status(500)])
+    await cache.get('t', readFrom(api))
     now = 120_000
-    expect(await cache.get('t', read(api))).toMatchObject({ stale: true })
+    expect(await cache.get('t', readFrom(api))).toMatchObject({ stale: true })
     now = 700_000
-    expect(await cache.get('t', read(api))).toBeNull()
+    expect(await cache.get('t', readFrom(api))).toBeNull()
   })
 
   it('tells each failed read, with the reason and never the key', async () => {
     const failures: { key: string; message: string }[] = []
     const cache = new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10, onError: (key, e) => failures.push({ key, message: (e as Error).message }) })
-    const refused = (() => Promise.reject(new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }))) as unknown as typeof fetch
-    expect(await cache.get('t', () => readLaCampinaCatalog(BASE, KEY, refused))).toBeNull()
-    await cache.get('u', read(fakeApi([() => new Response('blocked', { status: 403 })])))
+    const refused = { get: () => Promise.reject(new CatalogSourceError('Catalog source unreachable (Error ECONNREFUSED)', null)) }
+    expect(await cache.get('t', readFrom(refused))).toBeNull()
+    await cache.get('u', readFrom(fakeApi([status(403)])))
     expect(failures).toEqual([
-      { key: 't', message: 'Catalog source unreachable (TypeError ECONNREFUSED)' },
+      { key: 't', message: 'Catalog source unreachable (Error ECONNREFUSED)' },
       { key: 'u', message: 'Catalog source answered 403' },
     ])
     expect(JSON.stringify(failures)).not.toContain(KEY)
@@ -105,31 +106,31 @@ describe('the catalog in memory', () => {
   it('stops asking when its per-minute budget runs low or it asks us to wait', async () => {
     let now = 0
     const cache = new CatalogCache({ ttlMs: 1_000, staleMaxMs: 600_000, minRemaining: 10, now: () => now })
-    const api = fakeApi([() => Response.json(FIXTURE, { headers: { 'x-ratelimit-remaining': '5' } })])
-    await cache.get('t', read(api))
+    const api = fakeApi([ok(FIXTURE, { 'x-ratelimit-remaining': '5' })])
+    await cache.get('t', readFrom(api))
     now = 30_000
-    expect(await cache.get('t', read(api))).toMatchObject({ stale: true })
+    expect(await cache.get('t', readFrom(api))).toMatchObject({ stale: true })
     expect(api.calls).toHaveLength(1)
   })
 })
 
 describe('what the agent sees', () => {
   it('a small catalog goes whole into the prompt; a number finds its size and nothing else', async () => {
-    const catalog = (await new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }).get('t', () => readLaCampinaCatalog(BASE, KEY, fakeApi().fetchFn)))!
+    const catalog = (await new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }).get('t', readFrom(fakeApi())))!
     const view = externalCatalog(testCatalogRules, catalog)
     expect(view.bsPerUsd).toBe('888.12')
     expect((await view.forPrompt('hola')).products).toHaveLength(4)
     const found = await view.search('recarga de 19 litros')
     expect(JSON.stringify(found)).toContain('Recarga 19L')
-    expect((await view.search('19')).products).toEqual([{ name: 'Recarga 19L', type: 'refill (filling the customer container)', priceUsd: '0.90', priceBs: '799.31', availability: 'can be ordered today' }])
+    expect((await view.search('19')).products).toEqual([{ name: 'Recarga 19L', detail: 'recarga', priceUsd: '0.90', priceBs: '799.31', availability: 'available' }])
     expect(JSON.stringify(await view.search('hielo'))).toContain('out of stock')
   })
 
   it('without «Usar la tasa de mi sistema», every Bs price comes from the dollar one at the company rate', async () => {
-    const catalog = (await new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }).get('t', () => readLaCampinaCatalog(BASE, KEY, fakeApi().fetchFn)))!
+    const catalog = (await new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }).get('t', readFrom(fakeApi())))!
     const own = externalCatalog(testCatalogRules, catalog, { from: 'company', bsPerUsd: '900.00' })
     expect(own.bsPerUsd).toBe('900.00')
-    expect((await own.search('19')).products).toEqual([{ name: 'Recarga 19L', type: 'refill (filling the customer container)', priceUsd: '0.90', priceBs: '810.00', availability: 'can be ordered today' }])
+    expect((await own.search('19')).products).toEqual([{ name: 'Recarga 19L', detail: 'recarga', priceUsd: '0.90', priceBs: '810.00', availability: 'available' }])
     const noRate = externalCatalog(testCatalogRules, catalog, { from: 'company', bsPerUsd: null })
     expect(noRate.bsPerUsd).toBeNull()
     expect((await noRate.search('19')).products).toEqual([expect.objectContaining({ priceUsd: '0.90', priceBs: undefined })])
@@ -156,8 +157,8 @@ describe('connecting a company', () => {
 
   it('stores the key encrypted, reads with it, and only for that company', async () => {
     const api = fakeApi()
-    const sources = new CatalogSources(t.db, new CredentialCipher(Buffer.alloc(32, 7).toString('base64')), new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }), api.fetchFn)
-    await sources.connect(a.tenantId, { kind: 'lacampina_v1', baseUrl: BASE, apiKey: KEY, mapping: null, enabled: true, by: { userId: null, from: 'console' } })
+    const sources = new CatalogSources(t.db, new CredentialCipher(Buffer.alloc(32, 7).toString('base64')), new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }), api.get)
+    await sources.connect(a.tenantId, { baseUrl: ADDRESS, apiKey: KEY, mapping: MAPPING, enabled: true, by: { userId: null, from: 'console' } })
     const [row] = await t.db.select().from(catalogSources).where(eq(catalogSources.tenantId, a.tenantId))
     expect(row!.encryptedApiKey).not.toContain(KEY)
     expect(await sources.lookup(a.tenantId)).toMatchObject({ source: 'external', catalog: { bsPerUsd: 888.1183 } })

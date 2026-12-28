@@ -1,12 +1,11 @@
 import { eq, sql } from 'drizzle-orm'
 import type { Database } from '../../db/client.ts'
-import type { CatalogChangeOrigin, CatalogSourceKind } from '../../db/schema/enums.ts'
+import type { CatalogChangeOrigin } from '../../db/schema/enums.ts'
 import { type CatalogMapping, catalogSources } from '../../db/schema/index.ts'
 import type { CredentialCipher } from '../channels/credential-cipher.ts'
 import type { SystemRate } from '../exchange-rates/exchange-rate-service.ts'
 import type { CachedCatalog, CatalogCache } from './external-catalog.ts'
 import type { CatalogRead } from './catalog-read.ts'
-import { readLaCampinaCatalog } from './lacampina-client.ts'
 import { readMappedCatalog } from './mapped-client.ts'
 import { type PublicGet, publicGet } from './public-http.ts'
 
@@ -21,11 +20,10 @@ export type CatalogLookup =
 export type StoredConnection = typeof catalogSources.$inferSelect
 
 export interface NewConnection {
-  kind: CatalogSourceKind
   baseUrl: string
   /** Null: a public API. Left out: the key already stored stays. */
   apiKey?: string | null
-  mapping: CatalogMapping | null
+  mapping: CatalogMapping
   /** Left out: as it was; a new connection starts turned off. */
   enabled?: boolean
   by: { userId: string | null; from: CatalogChangeOrigin }
@@ -41,7 +39,6 @@ export class CatalogSources {
     private readonly db: Database,
     private readonly cipher: CredentialCipher,
     private readonly cache: CatalogCache,
-    private readonly fetchFn: typeof fetch = fetch,
     /** Reads the addresses companies type: public ones only. */
     private readonly get: PublicGet = publicGet,
   ) {}
@@ -57,9 +54,9 @@ export class CatalogSources {
   }
 
   async connect(tenantId: string, input: NewConnection): Promise<void> {
-    const { kind, baseUrl, mapping, by } = input
+    const { baseUrl, mapping, by } = input
     const key = input.apiKey === undefined ? {} : { encryptedApiKey: input.apiKey === null ? null : this.cipher.encrypt(input.apiKey, CatalogSources.context(tenantId)) }
-    const values = { kind, baseUrl, mapping, updatedBy: by.userId, updatedFrom: by.from, ...key }
+    const values = { baseUrl, mapping, updatedBy: by.userId, updatedFrom: by.from, ...key }
     await this.db
       .insert(catalogSources)
       .values({ tenantId, enabled: input.enabled ?? false, ...values })
@@ -84,9 +81,7 @@ export class CatalogSources {
 
   /** One read of the system itself, past the cache. */
   async read(source: StoredConnection): Promise<CatalogRead> {
-    const apiKey = this.keyOf(source)
-    if (source.kind === 'mapped_v1') return readMappedCatalog(source.baseUrl, apiKey, source.mapping!, this.get)
-    return readLaCampinaCatalog(source.baseUrl, apiKey!, this.fetchFn)
+    return readMappedCatalog(source.baseUrl, this.keyOf(source), source.mapping, this.get)
   }
 
   async lookup(tenantId: string): Promise<CatalogLookup> {
@@ -102,7 +97,7 @@ export class CatalogSources {
    */
   async systemRate(tenantId: string): Promise<SystemRate | null> {
     const source = await this.find(tenantId)
-    if (!source?.enabled || source.kind === 'mapped_v1') return null
+    if (!source?.enabled || !source.mapping.rate) return null
     const catalog = await this.cache.get(tenantId, () => this.read(source))
     return { bsPerUsd: catalog?.bsPerUsd?.toFixed(2) ?? null, rateDate: catalog?.rateDate ?? null }
   }

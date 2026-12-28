@@ -112,9 +112,11 @@ export function externalCatalog(rules: CatalogRules, read: CachedCatalog | null,
   const note = notes.join(' ') || undefined
   const bsPerUsd = rate.from === 'system' ? (catalog.bsPerUsd?.toFixed(2) ?? null) : rate.bsPerUsd
   const companyRate = rate.from === 'company' && rate.bsPerUsd ? Number(rate.bsPerUsd) : null
+  const usedRate = rate.from === 'system' ? catalog.bsPerUsd : companyRate
   const priceBs = (p: PricedProduct): string | undefined => {
-    if (rate.from === 'system') return p.priceVes?.toFixed(2)
-    return companyRate ? money(Math.round(Math.round(p.priceUsd * 100) * companyRate)) : undefined
+    // The system gave both prices, made with this same rate: said as they came.
+    if (rate.from === 'system' && p.bothGiven) return p.priceVes!.toFixed(2)
+    return usedRate ? money(Math.round(Math.round(p.priceUsd * 100) * usedRate)) : undefined
   }
   const answer = (list: PricedProduct[]): CatalogAnswer =>
     list.length ? { products: list.map((p) => describe(p, priceBs(p))), ...(note ? { note } : {}) } : { products: [], note: catalog.partial ? note! : rules.says.nothing_found }
@@ -123,7 +125,9 @@ export function externalCatalog(rules: CatalogRules, read: CachedCatalog | null,
     forPrompt: (customerText) => Promise.resolve(answer(catalog.products.length <= rules.wholeUpTo ? catalog.products : matching(rules, catalog.products, customerText))),
     search: (query) => Promise.resolve(answer(matching(rules, catalog.products, query))),
     resolve: (name) => {
-      const p = catalog.products.find((x) => fold(x.name).trim() === fold(name).trim())
+      const same = catalog.products.filter((x) => fold(x.name).trim() === fold(name).trim())
+      // Products nothing tells apart: any of them serves at one price, none at different ones.
+      const p = same.every((x) => x.priceUsd === same[0]!.priceUsd) ? (same.find((x) => x.available) ?? same[0]) : undefined
       // A company's own system says nothing about units: its products count whole.
       return Promise.resolve(p ? { ref: p.id, name: p.name, unitPriceCents: Math.round(p.priceUsd * 100), available: p.available && (p.stock === null || p.stock > 0), rule: UNIT_RULE } : null)
     },
@@ -131,35 +135,41 @@ export function externalCatalog(rules: CatalogRules, read: CachedCatalog | null,
 }
 
 /** A product with its price in dollars, which every order is kept in. */
-type PricedProduct = ExternalProduct & { priceUsd: number }
+type PricedProduct = ExternalProduct & { priceUsd: number; /** Both prices came from the system. */ bothGiven: boolean }
 
 /**
- * The catalog with every price in dollars: one that comes in bolívares is converted at the
- * company's rate, to the cent, so what the agent says is what the order charges. Null when there is
- * no rate to convert with: then there is no price to give.
+ * The catalog with every price in dollars: one that comes in bolívares is converted at the rate in
+ * use (the company's or its system's), to the cent, so what the agent says is what the order charges.
+ * Null when there is no rate to convert with: then there is no price to give.
  */
 function inDollars(catalog: CachedCatalog, rate: ExternalRate): (Omit<CachedCatalog, 'products'> & { products: PricedProduct[] }) | null {
   const bsPerUsd = rate.from === 'company' && rate.bsPerUsd ? Number(rate.bsPerUsd) : catalog.bsPerUsd
   const products: PricedProduct[] = []
-  for (const p of catalog.products) {
-    if (p.priceUsd !== null) products.push({ ...p, priceUsd: p.priceUsd })
-    else if (p.priceVes !== null && bsPerUsd) products.push({ ...p, priceUsd: Math.max(1, Math.round((p.priceVes / bsPerUsd) * 100)) / 100 })
+  for (const p of toldApart(catalog.products)) {
+    if (p.priceUsd !== null) products.push({ ...p, priceUsd: p.priceUsd, bothGiven: p.priceVes !== null })
+    else if (p.priceVes !== null && bsPerUsd) products.push({ ...p, bothGiven: false, priceUsd: Math.max(1, Math.round((p.priceVes / bsPerUsd) * 100)) / 100 })
     else return null
   }
   return { ...catalog, products }
 }
 
+/**
+ * Two products with the same name («Franela», sizes M and L) take their detail into it, as the
+ * inventory's versions do: an order names exactly one of them.
+ */
+function toldApart(products: ExternalProduct[]): ExternalProduct[] {
+  const counts = new Map<string, number>()
+  for (const { name } of products) counts.set(fold(name), (counts.get(fold(name)) ?? 0) + 1)
+  return products.map((p) => (p.detail && counts.get(fold(p.name))! > 1 ? { ...p, name: `${p.name} ${p.detail}`, detail: null } : p))
+}
+
 function describe(p: PricedProduct, priceBs: string | undefined) {
-  let availability: string
-  if (p.kind === 'refill') availability = p.available ? 'can be ordered today' : 'not available today'
-  else if (!p.available) availability = 'out of stock'
-  else availability = p.stock !== null ? `${p.stock} in stock` : 'available'
   return {
     name: p.name,
-    type: p.kind === 'refill' ? 'refill (filling the customer container)' : 'item',
+    ...(p.detail ? { detail: p.detail } : {}),
     priceUsd: p.priceUsd.toFixed(2),
     priceBs,
-    availability,
+    availability: !p.available ? 'out of stock' : p.stock !== null ? `${p.stock} in stock` : 'available',
   }
 }
 
@@ -196,7 +206,7 @@ export function searchTerms(text: string, minWord: number): string[] {
 }
 
 /**
- * Products whose name has any of the terms; a number ("19") matches as a whole ("19L", not "119").
+ * Products whose name or detail has any of the terms; a number ("19") matches as a whole ("19L", not "119").
  * Asking for the list («dame la lista») names no product: the first ones are given.
  */
 function matching<P extends ExternalProduct>(rules: CatalogRules, list: P[], query: string): P[] {
@@ -205,8 +215,8 @@ function matching<P extends ExternalProduct>(rules: CatalogRules, list: P[], que
   if (!words.length) return terms.length ? list.slice(0, rules.wholeUpTo) : []
   return list
     .filter((p) => {
-      const name = fold(p.name)
-      return words.some((w) => (isNumber(w) ? new RegExp(`(^|\\D)${w}(\\D|$)`).test(name) : name.includes(w)))
+      const text = fold(`${p.name} ${p.detail ?? ''}`)
+      return words.some((w) => (isNumber(w) ? new RegExp(`(^|\\D)${w}(\\D|$)`).test(text) : text.includes(w)))
     })
     .slice(0, rules.maxProducts * 2)
 }

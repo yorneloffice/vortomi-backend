@@ -4,13 +4,13 @@ import { type CatalogRead, CatalogSourceError } from './catalog-read.ts'
 export interface ExternalProduct {
   id: string
   name: string
-  /** refill: filling a container (no counted stock); unit: an item with counted stock. */
-  kind: 'refill' | 'unit'
-  /** Null: the system only gives the other currency, converted at the company's rate. At least one is set. */
+  /** What tells it apart from others alike (size, presentation, type), in the system's own words. */
+  detail: string | null
+  /** Null: the system only gives the other currency, converted at the rate in use. At least one is set. */
   priceUsd: number | null
   priceVes: number | null
   available: boolean
-  /** Units left (unit products); null when the system does not count them. */
+  /** Units left; null when the system does not count them. */
   stock: number | null
 }
 

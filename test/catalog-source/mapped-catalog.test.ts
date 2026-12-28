@@ -2,13 +2,13 @@
 // as systems write them, what cannot be sold is left out, and only public addresses are reached.
 import { describe, expect, it } from 'vitest'
 import { externalCatalog } from '../../src/modules/agent/agent-catalog.ts'
-import { detectList, hasMorePages } from '../../src/modules/catalog-source/catalog-detect.ts'
+import { detectList, hasMorePages, rateDateBeside } from '../../src/modules/catalog-source/catalog-detect.ts'
 import { parseAmount, toMappedCatalog } from '../../src/modules/catalog-source/catalog-mapping.ts'
 import { CatalogSourceError } from '../../src/modules/catalog-source/catalog-read.ts'
 import { isPublicAddress, parsePublicUrl, publicGet } from '../../src/modules/catalog-source/public-http.ts'
 import { testCatalogRules } from '../helpers/platform.ts'
 
-const MAPPING = { name: 'nombre', price: 'precio', currency: 'USD' as const, stock: 'stock', available: null, listPath: [], id: 'id' }
+const MAPPING = { name: 'nombre', price: 'precio', currency: 'USD' as const, stock: 'stock', available: null, detail: null, otherPrice: null, rate: null, rateDate: null, listPath: [], id: 'id' }
 const cached = (catalog: ReturnType<typeof toMappedCatalog>['catalog']) => ({ ...catalog, fetchedAt: new Date(0), stale: false })
 const codeOf = (work: () => unknown): string | null => {
   try {
@@ -36,7 +36,7 @@ describe('finding the products', () => {
       data: { productos: [{ id: 7, nombre: 'Café 500 g', precio_costo: 4, precio_venta: '6,50', stock: 18, activo: true, categoria: { nombre: 'Café' }, fotos: ['a'] }] },
     })
     expect(found).toMatchObject({ listPath: ['data', 'productos'], count: 1, id: 'id' })
-    expect(found!.suggestion).toEqual({ name: 'nombre', price: 'precio_venta', currency: null, stock: 'stock', available: 'activo' })
+    expect(found!.suggestion).toEqual({ name: 'nombre', price: 'precio_venta', currency: null, stock: 'stock', available: 'activo', detail: null, rate: null, otherPrice: null })
     expect(found!.fields.find((f) => f.path === 'precio_venta')).toEqual({ path: 'precio_venta', kind: 'number', samples: [{ text: '6,50', amount: 6.5 }] })
     expect(found!.fields.map((f) => f.path)).toContain('categoria.nombre')
   })
@@ -48,6 +48,28 @@ describe('finding the products', () => {
     expect(currency({ precio_bs: 800 })).toBe('VES')
     expect(currency({ price: 1, currency: 'USD' })).toBe('USD')
     expect(currency({ precio: { usd: 1 } })).toBe('USD')
+  })
+
+  it('finds the rate at the top of the answer with its day, and the price in the other currency that goes with it', () => {
+    const products = [{ nombre: 'Harina', precio_usd: 6.5, precio_bs: 1625, costo_bs: 900 }]
+    const payload = { total: 1, iva: 16, tasa: { valor: '250,00', fecha: '2026-12-28' }, productos: products }
+    const found = detectList(payload)!
+    expect(found.suggestion).toMatchObject({ price: 'precio_usd', currency: 'USD', otherPrice: 'precio_bs', rate: 'tasa.valor' })
+    expect(found.general.map((f) => f.path)).toEqual(['total', 'iva', 'tasa.valor'])
+    expect(found.general[2]!.samples).toEqual([{ text: '250,00', amount: 250 }])
+    expect(rateDateBeside(payload, 'tasa.valor')).toBe('tasa.fecha')
+    expect(rateDateBeside({ tasa: 250, fecha: '28/12/2026' }, 'tasa')).toBeNull()
+    // Without a rate, two prices could contradict each other: the other one is not suggested.
+    expect(detectList(products)!.suggestion).toMatchObject({ rate: null, otherPrice: null })
+    for (const top of [{ tax_rate: 16 }, { tasa_iva: 16 }, { tasa: 0 }, { tasa_euro: 290 }, { total: 1 }]) expect(detectList({ ...top, productos: products })!.suggestion.rate, JSON.stringify(top)).toBeNull()
+  })
+
+  it('suggests as detail only what tells products apart', () => {
+    const detail = (field: string, values: unknown[]) => detectList(values.map((v) => ({ nombre: 'Franela', precio: 12, [field]: v })))!.suggestion.detail
+    expect(detail('talla', ['M', 'L'])).toBe('talla')
+    expect(detail('size', [38, 39])).toBe('size')
+    expect(detail('type', ['simple', 'simple'])).toBeNull()
+    expect(detail('descripcion', ['a', 'b'])).toBeNull()
   })
 
   it('an answer without products is not taken for one', () => {
@@ -78,9 +100,9 @@ describe('reading with the confirmed fields', () => {
     )
     expect(skipped).toBe(3)
     expect(catalog.products).toEqual([
-      { id: '1', name: 'Pan dulce', kind: 'unit', priceUsd: 2.5, priceVes: null, available: true, stock: 3 },
-      { id: '2', name: 'Torta', kind: 'unit', priceUsd: 9, priceVes: null, available: false, stock: 0 },
-      { id: '3', name: 'Oculto', kind: 'unit', priceUsd: 9, priceVes: null, available: false, stock: 5 },
+      { id: '1', name: 'Pan dulce', detail: null, priceUsd: 2.5, priceVes: null, available: true, stock: 3 },
+      { id: '2', name: 'Torta', detail: null, priceUsd: 9, priceVes: null, available: false, stock: 0 },
+      { id: '3', name: 'Oculto', detail: null, priceUsd: 9, priceVes: null, available: false, stock: 5 },
     ])
   })
 
@@ -98,6 +120,39 @@ describe('reading with the confirmed fields', () => {
     expect(await agent.resolve('Pan')).toMatchObject({ unitPriceCents: 113 })
     // Without a rate there is no price to give: the agent does not invent one.
     expect(await externalCatalog(testCatalogRules, cached(catalog), { from: 'company', bsPerUsd: null }).search('pan')).toMatchObject({ products: [], unavailable: true })
+  })
+})
+
+describe('what tells products apart', () => {
+  const agentFor = (items: object[], change = {}) => externalCatalog(testCatalogRules, cached(toMappedCatalog(items, { ...MAPPING, detail: 'talla', ...change }).catalog), { from: 'company', bsPerUsd: '100.00' })
+
+  it('two products with one name are ordered by name and detail, never the wrong one', async () => {
+    const agent = agentFor([{ id: 1, nombre: 'Franela', talla: 'Talla M', precio: 12 }, { id: 2, nombre: 'franela', talla: 'Talla L', precio: 15 }, { id: 3, nombre: 'Gorra', talla: 'Única', precio: 8 }])
+    expect((await agent.search('franela')).products).toEqual([expect.objectContaining({ name: 'Franela Talla M', priceUsd: '12.00' }), expect.objectContaining({ name: 'franela Talla L', priceUsd: '15.00' })])
+    expect(await agent.resolve('Franela talla L')).toMatchObject({ ref: '2', name: 'franela Talla L', unitPriceCents: 1500 })
+    expect(await agent.resolve('Franela')).toBeNull()
+    // Alone with its name, it keeps it and says its detail aside.
+    expect((await agent.search('gorra')).products).toEqual([expect.objectContaining({ name: 'Gorra', detail: 'Única' })])
+    expect(await agent.resolve('gorra')).toMatchObject({ ref: '3' })
+  })
+
+  it('without anything to tell them apart, one is sold only if both cost the same', async () => {
+    const twins = (price: number) => agentFor([{ id: 1, nombre: 'Pan', precio: 2, stock: 0 }, { id: 2, nombre: 'Pan', precio: price, stock: 5 }], { detail: null })
+    expect(await twins(2).resolve('pan')).toMatchObject({ ref: '2', available: true })
+    expect(await twins(3).resolve('pan')).toBeNull()
+  })
+})
+
+describe('the system’s own rate', () => {
+  const payload = { tasa: 250, productos: [{ id: 1, nombre: 'Harina', precio_usd: 6.5, precio_bs: 1630 }, { id: 2, nombre: 'Aceite', precio_usd: 3 }] }
+  const withRate = { ...MAPPING, listPath: ['productos'], rate: 'tasa' }
+  const priced = async (change: object) => (await externalCatalog(testCatalogRules, cached(toMappedCatalog(payload, { ...withRate, ...change }).catalog)).search('harina')).products[0]
+
+  it('prices in bolívares: the given one as it comes, else the dollars at that rate', async () => {
+    expect(await priced({ price: 'precio_usd', otherPrice: 'precio_bs' })).toMatchObject({ priceUsd: '6.50', priceBs: '1630.00' })
+    expect(await priced({ price: 'precio_usd' })).toMatchObject({ priceUsd: '6.50', priceBs: '1625.00' })
+    expect(await priced({ price: 'precio_bs', currency: 'VES' })).toMatchObject({ priceUsd: '6.52', priceBs: '1630.00' })
+    expect(await priced({ price: 'precio_bs', currency: 'VES', otherPrice: 'precio_usd' })).toMatchObject({ priceUsd: '6.50', priceBs: '1630.00' })
   })
 })
 

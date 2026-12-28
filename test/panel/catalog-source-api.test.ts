@@ -22,7 +22,7 @@ const PRODUCTS = [
   { id: 2, nombre: 'Azúcar 1 kg', precio: 1.8, stock: 40 },
   { id: 3, nombre: 'Sin precio', precio: 0, stock: 1 },
 ]
-const FIELDS = { name: 'nombre', price: 'precio', currency: 'USD', stock: 'stock', available: null }
+const FIELDS = { name: 'nombre', price: 'precio', currency: 'USD', stock: 'stock', available: null, detail: null, otherPrice: null, rate: null }
 
 let t: TestDatabase
 let app: FastifyInstance
@@ -53,7 +53,7 @@ beforeAll(async () => {
     api.calls.push({ url, headers })
     return Promise.resolve(api.answer(headers))
   }
-  sources = new CatalogSources(t.db, new CredentialCipher(Buffer.alloc(32, 7).toString('base64')), new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }), fetch, get)
+  sources = new CatalogSources(t.db, new CredentialCipher(Buffer.alloc(32, 7).toString('base64')), new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }), get)
   let clock = 0
   // Each read is a minute after the last, so only the test about the limit reaches it.
   app = await buildTestApp(t.db, { catalogs: sources, catalogConnections: new CatalogConnectionService(t.db, sources, get, () => (clock += 60_000)) })
@@ -102,7 +102,7 @@ describe('connecting a public API', () => {
     const saved = (await call('PUT', '', { url: URL_, apiKey: null, fields: FIELDS })).json<ConnectionView & { saved: object }>()
     expect(saved).toMatchObject({
       saved: { products: 2, skipped: 1 },
-      connection: { kind: 'own', enabled: false, url: URL_, hasKey: false, fields: FIELDS, updatedBy: { name: 'Laura', from: 'company' } },
+      connection: { enabled: false, url: URL_, hasKey: false, fields: FIELDS, updatedBy: { name: 'Laura', from: 'company' } },
     })
     expect(api.calls.every((c) => !('authorization' in c.headers) && !('x-api-key' in c.headers))).toBe(true)
     expect(await sources.lookup(a.tenantId)).toEqual({ source: 'inventory' })
@@ -193,13 +193,25 @@ describe('from the console', () => {
     const rows = await t.db.select({ action: platformActivity.action }).from(platformActivity).where(eq(platformActivity.tenantId, a.tenantId)).orderBy(platformActivity.createdAt)
     expect(rows.map((r) => r.action)).toEqual(['catalog.connected', 'catalog.enabled', 'catalog.disabled', 'catalog.removed'])
   })
+})
 
-  it('an adapter our team wrote keeps working: it is turned on and off or taken out, not edited', async () => {
-    await sources.connect(a.tenantId, { kind: 'lacampina_v1', baseUrl: 'https://tienda.test/api', apiKey: KEY, mapping: null, enabled: true, by: { userId: null, from: 'console' } })
-    expect((await call('GET')).json<ConnectionView>().connection).toMatchObject({ kind: 'vortomi', enabled: true, fields: null, hasKey: true })
-    expect((await call('PUT', '', { url: URL_, fields: FIELDS })).json()).toEqual({ error: 'catalog_managed' })
-    expect((await call('PUT', '/enabled', { enabled: false })).json<ConnectionView>().connection?.enabled).toBe(false)
-    expect(await sources.systemRate(a.tenantId)).toBeNull()
-    expect((await call('DELETE')).json()).toEqual({ connection: null })
+describe('a system with its own rate', () => {
+  const payload = { tasa: { valor: 250, fecha: '2026-12-28' }, productos: PRODUCTS.map((p) => ({ ...p, precio_bs: p.precio * 250, tipo: `tipo ${p.id}` })) }
+  const fields = { ...FIELDS, detail: 'tipo', otherPrice: 'precio_bs', rate: 'tasa.valor' }
+
+  it('any company may connect one: the rate is read with the products and the panel shows it', async () => {
+    api.answer = () => ok(payload)
+    expect((await call('POST', '/test', { url: URL_ })).json<ConnectionTest>()).toMatchObject({ general: [{ path: 'tasa.valor', samples: [{ amount: 250 }] }], suggestion: { rate: 'tasa.valor', detail: 'tipo' } })
+    expect((await call('PUT', '', { url: URL_, fields })).json<ConnectionView>().connection?.fields).toEqual(fields)
+    await call('PUT', '/enabled', { enabled: true })
+    expect(await sources.lookup(a.tenantId)).toMatchObject({ catalog: { bsPerUsd: 250, rateDate: '2026-12-28', products: [{ priceUsd: 6.5, priceVes: 1625, detail: 'tipo 1' }, {}] } })
+    expect(await sources.systemRate(a.tenantId)).toEqual({ bsPerUsd: '250.00', rateDate: '2026-12-28' })
+  })
+
+  it('refuses a rate that is not there, and a second price without the rate or equal to the first', async () => {
+    api.answer = () => ok(payload)
+    expect((await call('PUT', '', { url: URL_, fields: { ...fields, rate: 'dolar' } })).json()).toEqual({ error: 'catalog_fields_missing' })
+    for (const wrong of [{ rate: null }, { otherPrice: 'precio' }]) expect((await call('PUT', '', { url: URL_, fields: { ...fields, ...wrong } })).statusCode).toBe(400)
+    expect(await stored()).toBeUndefined()
   })
 })

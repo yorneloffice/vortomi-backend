@@ -8,7 +8,7 @@
       "requires": [],
       "ai_description": "Searches the business catalog by words (product name, brand, model, size, use) and returns matching products with their price in dollars and bolívares and their availability. Use it before giving any price or stock.",
       "parameters": {
-        "query": "Words to look for, e.g. \"pastillas freno corolla\" or \"recarga 19\"."
+        "query": "Words to look for, e.g. \"pastillas freno corolla\" or \"harina 1 kg\"."
       },
       "results": {
         "nothing_found": "Nothing in the catalog matches. Do not offer anything else as if it existed.",

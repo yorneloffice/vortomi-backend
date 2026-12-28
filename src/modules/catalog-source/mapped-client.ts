@@ -4,6 +4,9 @@ import { hasMorePages } from './catalog-detect.ts'
 import { toMappedCatalog } from './catalog-mapping.ts'
 import type { PublicGet, PublicResponse } from './public-http.ts'
 
+/** A system that says it is busy (503) is asked again, with growing waits. */
+const RETRY_WAITS_MS = [500, 1_000, 2_000]
+
 export interface RawCatalog {
   payload: unknown
   headers: Record<string, string>
@@ -12,12 +15,21 @@ export interface RawCatalog {
 
 /** One read of a company's own API with the mapping it confirmed. Never logs or returns the key. */
 export async function readMappedCatalog(url: string, apiKey: string | null, mapping: CatalogMapping, get: PublicGet): Promise<CatalogRead> {
-  const { payload, headers } = parsed(await get(url, authHeaders(mapping.auth, apiKey)), mapping.auth)
+  const { payload, headers } = parsed(await patiently(() => get(url, authHeaders(mapping.auth, apiKey))), mapping.auth)
   const { catalog, skipped } = toMappedCatalog(payload, mapping)
   const left = Number(headers['x-ratelimit-remaining'])
   // Grown past one page since it was connected: the agent is told the list may be incomplete.
   const partial = hasMorePages(payload, headers, catalog.products.length + skipped)
   return { catalog: partial ? { ...catalog, partial } : catalog, remaining: headers['x-ratelimit-remaining'] && Number.isFinite(left) ? left : null }
+}
+
+async function patiently(ask: () => Promise<PublicResponse>): Promise<PublicResponse> {
+  for (const wait of RETRY_WAITS_MS) {
+    const response = await ask()
+    if (response.status !== 503) return response
+    await new Promise((resolve) => setTimeout(resolve, wait))
+  }
+  return ask()
 }
 
 /**

@@ -624,6 +624,13 @@
       "when": 1798469396300,
       "tag": "0088_agent_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798477847204,
+      "tag": "0089_catalog_one_connection",
+      "breakpoints": true
     }
   ]
 }

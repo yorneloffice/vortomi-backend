@@ -8,13 +8,19 @@ import type { ExternalCatalog, ExternalProduct } from './external-catalog.ts'
 const fieldPath = z.string().min(1).max(200)
 
 /** What the company confirms in the panel. */
-export const fieldChoiceInput = z.object({
-  name: fieldPath,
-  price: fieldPath,
-  currency: z.enum(CATALOG_CURRENCIES),
-  stock: fieldPath.nullable(),
-  available: fieldPath.nullable(),
-})
+export const fieldChoiceInput = z
+  .object({
+    name: fieldPath,
+    price: fieldPath,
+    currency: z.enum(CATALOG_CURRENCIES),
+    stock: fieldPath.nullable(),
+    available: fieldPath.nullable(),
+    detail: fieldPath.nullable().default(null),
+    otherPrice: fieldPath.nullable().default(null),
+    rate: fieldPath.nullable().default(null),
+  })
+  // Two prices only agree at the rate the system made them with.
+  .refine((f) => f.otherPrice === null || (f.rate !== null && f.otherPrice !== f.price), { path: ['otherPrice'] })
 export type FieldChoice = z.infer<typeof fieldChoiceInput>
 
 const MAX_PRODUCTS = 5_000
@@ -53,6 +59,12 @@ export function parseAmount(value: unknown): number | null {
   return Number.isFinite(amount) ? amount : null
 }
 
+/** A rate as the system gives it: bolívares per dollar, above zero; null when it is not one. */
+export function parseRate(value: unknown): number | null {
+  const rate = parseAmount(value)
+  return rate !== null && rate > 0 ? rate : null
+}
+
 /** A product's text, on one line and cut to a sane length; null when there is none. */
 export function textOf(value: unknown): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null
@@ -74,8 +86,20 @@ export function toMappedCatalog(payload: unknown, mapping: Omit<CatalogMapping, 
   const products = list.map((item) => toProduct(item, mapping)).filter((p) => p !== null)
   // Every product unusable means the fields changed, not that the company sells nothing.
   if (list.length && !products.length) throw new CatalogSourceError('Catalog source has no product with a name and a price', 200, null, 'catalog_fields_missing')
-  return { catalog: { bsPerUsd: null, rateDate: null, products }, skipped: list.length - products.length }
+  return { catalog: { ...rateOf(payload, mapping), products }, skipped: list.length - products.length }
 }
+
+/** The system's own rate. Chosen and no longer there, the API changed: prices are not made up with another one. */
+function rateOf(payload: unknown, mapping: Omit<CatalogMapping, 'auth'>): Pick<ExternalCatalog, 'bsPerUsd' | 'rateDate'> {
+  if (!mapping.rate) return { bsPerUsd: null, rateDate: null }
+  const bsPerUsd = parseRate(valueAt(payload, mapping.rate))
+  if (bsPerUsd === null) throw new CatalogSourceError('Catalog source no longer has its rate', 200, null, 'catalog_fields_missing')
+  const date = mapping.rateDate ? valueAt(payload, mapping.rateDate) : null
+  return { bsPerUsd, rateDate: isDay(date) ? date : null }
+}
+
+/** A date the panel can show without guessing the order of its parts: «2026-10-28…». */
+export const isDay = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) && !Number.isNaN(Date.parse(value))
 
 function toProduct(item: unknown, mapping: Omit<CatalogMapping, 'auth'>): ExternalProduct | null {
   const name = textOf(valueAt(item, mapping.name))
@@ -87,11 +111,14 @@ function toProduct(item: unknown, mapping: Omit<CatalogMapping, 'auth'>): Extern
   return {
     id: ((mapping.id ? textOf(valueAt(item, mapping.id)) : null) ?? name).slice(0, 100),
     name,
-    kind: 'unit',
-    ...priceIn(mapping.currency, price),
+    detail: mapping.detail ? textOf(valueAt(item, mapping.detail)) : null,
+    ...pricesIn(mapping.currency, price, mapping.otherPrice ? parseAmount(valueAt(item, mapping.otherPrice)) : null),
     available: offered && (stock === null || stock > 0),
     stock,
   }
 }
 
-const priceIn = (currency: CatalogCurrency, price: number) => (currency === 'USD' ? { priceUsd: price, priceVes: null } : { priceUsd: null, priceVes: price })
+function pricesIn(currency: CatalogCurrency, price: number, given: number | null): Pick<ExternalProduct, 'priceUsd' | 'priceVes'> {
+  const other = given !== null && given > 0 ? given : null
+  return currency === 'USD' ? { priceUsd: price, priceVes: other } : { priceUsd: other, priceVes: price }
+}

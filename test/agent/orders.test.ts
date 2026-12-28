@@ -52,8 +52,8 @@ const CATALOG = {
   fetchedAt: NOW,
   stale: false,
   products: [
-    { id: 'p1', name: 'Recarga 19L', kind: 'refill' as const, priceUsd: 0.9, priceVes: 799.31, available: true, stock: null },
-    { id: 'p6', name: 'Bolsa de Hielo', kind: 'unit' as const, priceUsd: 2, priceVes: 1776.24, available: false, stock: 0 },
+    { id: 'p1', name: 'Recarga 19L', detail: 'recarga', priceUsd: 0.9, priceVes: 799.31, available: true, stock: null },
+    { id: 'p6', name: 'Bolsa de Hielo', detail: 'unidad', priceUsd: 2, priceVes: 1776.24, available: false, stock: 0 },
   ],
 }
 const ORDER = { customerName: 'María Pérez', items: [{ product: 'recarga 19l', quantity: 2 }], fulfillment: 'delivery', zone: 'centro', address: 'Calle 5, casa 12, frente a la plaza', paymentMethod: 'pago movil' }

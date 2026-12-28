@@ -24,7 +24,6 @@
     "channel:set-token": "tsx scripts/set-channel-token.ts",
     "meta:simulate": "tsx scripts/simulate-webhook.ts",
     "meta:webhook": "tsx scripts/sync-webhook-url.ts",
-    "catalog:connect": "tsx scripts/connect-catalog.ts",
     "db:seed-sample": "tsx scripts/seed-sample-data.ts"
   },
   "dependencies": {

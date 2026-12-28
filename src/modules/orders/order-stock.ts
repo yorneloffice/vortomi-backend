@@ -15,7 +15,7 @@ export interface StockOrder {
 }
 
 // Lines priced from Vortomi's inventory point to a variant; those of a company's own system
-// (La Campiña) carry that system's ids, which are never variants: their stock is not ours.
+// carry that system's ids, which are never variants: their stock is not ours.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const round2 = (n: number) => Math.round(n * 100) / 100

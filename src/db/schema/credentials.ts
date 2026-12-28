@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { boolean, check, foreignKey, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core'
 import { users } from './access.ts'
 import { oneOf, tenantIdColumn, timestamptz } from './columns.ts'
-import { CATALOG_CHANGE_ORIGINS, CATALOG_SOURCE_KINDS, type CatalogCurrency } from './enums.ts'
+import { CATALOG_CHANGE_ORIGINS, type CatalogCurrency } from './enums.ts'
 import { channelAccounts, tenants } from './tenancy.ts'
 
 /**
@@ -41,6 +41,14 @@ export interface CatalogMapping {
   stock: string | null
   /** A yes/no field; false: the product is not offered. */
   available: string | null
+  /** What tells alike products apart, in the API's own words: size, presentation, type... */
+  detail: string | null
+  /** The price in the other currency, when the API gives both; it goes with `rate`. */
+  otherPrice: string | null
+  /** Bolívares per dollar in the company's system, from the top of the answer; null: the company's rate in Vortomi. */
+  rate: string | null
+  /** The day of that rate, when the API says it next to it. */
+  rateDate: string | null
   /** The product's own code; null: its name serves. */
   id: string | null
   /** Keys down to the list of products; empty when the answer is the list itself. */
@@ -61,22 +69,22 @@ export const catalogSources = pgTable(
     tenantId: uuid('tenant_id')
       .primaryKey()
       .references(() => tenants.id),
-    kind: text('kind', { enum: CATALOG_SOURCE_KINDS }).notNull(),
-    // 'mapped_v1': the full address of the product list; an adapter: the root of its API.
+    // One kind since migration 0089, and nothing reads it: the server that runs while a deploy
+    // replaces it still selects this column, so it goes in a later migration.
+    kind: text('kind').notNull().default('mapped_v1'),
+    // The full address of the product list.
     baseUrl: text('base_url').notNull(),
     encryptedApiKey: text('encrypted_api_key'),
     enabled: boolean('enabled').notNull().default(true),
-    // Which fields of the company's API are the name, the price...; null for an adapter.
-    mapping: jsonb('mapping').$type<CatalogMapping>(),
+    // Which fields of the company's API are the name, the price...
+    mapping: jsonb('mapping').$type<CatalogMapping>().notNull(),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
     updatedFrom: text('updated_from', { enum: CATALOG_CHANGE_ORIGINS }).notNull().default('console'),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
   (t) => [
-    check('catalog_sources_kind_check', oneOf(t.kind, CATALOG_SOURCE_KINDS)),
+    check('catalog_sources_kind_check', sql`${t.kind} = 'mapped_v1'`),
     check('catalog_sources_base_url_check', sql`${t.baseUrl} ~ '^https://'`),
     check('catalog_sources_updated_from_check', oneOf(t.updatedFrom, CATALOG_CHANGE_ORIGINS)),
-    check('catalog_sources_mapping_check', sql`(${t.kind} = 'mapped_v1') = (${t.mapping} is not null)`),
-    check('catalog_sources_adapter_key_check', sql`${t.kind} = 'mapped_v1' or ${t.encryptedApiKey} is not null`),
   ],
 )

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Database } from '../../db/client.ts'
 import type { CatalogChangeOrigin } from '../../db/schema/enums.ts'
 import { tenants, users } from '../../db/schema/index.ts'
-import { type DetectedField, type FieldSuggestion, detectList, hasMorePages } from './catalog-detect.ts'
+import { type DetectedField, type FieldSuggestion, detectList, hasMorePages, rateDateBeside } from './catalog-detect.ts'
 import { type FieldChoice, fieldChoiceInput, toMappedCatalog } from './catalog-mapping.ts'
 import { type CatalogFailure, CatalogSourceError } from './catalog-read.ts'
 import type { CatalogSources, StoredConnection } from './catalog-sources.ts'
@@ -31,17 +31,17 @@ export interface ConnectionTest {
   /** Products in the list. */
   count: number
   fields: DetectedField[]
+  /** Amounts outside the products: where the system's rate would be. */
+  general: DetectedField[]
   suggestion: FieldSuggestion
 }
 
 export interface ConnectionView {
   connection: {
-    /** 'own': set up in the panel; 'vortomi': an adapter our team wrote for that system. */
-    kind: 'own' | 'vortomi'
     enabled: boolean
     url: string
     hasKey: boolean
-    fields: FieldChoice | null
+    fields: FieldChoice
     updatedAt: Date
     /** Who changed it last; the company sees our people only as Vortomi's team. */
     updatedBy: { name: string | null; from: CatalogChangeOrigin }
@@ -51,7 +51,6 @@ export interface ConnectionView {
 export type ConnectionRule =
   | CatalogFailure
   | 'catalog_not_connected'
-  | 'catalog_managed'
   | 'catalog_key_needed'
   | 'catalog_too_many_tests'
   | 'tenant_not_found'
@@ -101,11 +100,13 @@ export class CatalogConnectionService {
     const { mapping } = source
     return {
       connection: {
-        kind: source.kind === 'mapped_v1' ? 'own' : 'vortomi',
         enabled: source.enabled,
         url: source.baseUrl,
         hasKey: source.encryptedApiKey !== null,
-        fields: mapping && { name: mapping.name, price: mapping.price, currency: mapping.currency, stock: mapping.stock, available: mapping.available },
+        fields: {
+          name: mapping.name, price: mapping.price, currency: mapping.currency, stock: mapping.stock, available: mapping.available,
+          detail: mapping.detail, otherPrice: mapping.otherPrice, rate: mapping.rate,
+        },
         updatedAt: source.updatedAt,
         updatedBy: { name: viewer === 'company' && source.updatedFrom === 'console' ? null : (author?.name ?? null), from: source.updatedFrom },
       },
@@ -115,18 +116,19 @@ export class CatalogConnectionService {
   /** «Probar conexión»: reads an address and says what it holds. Saves nothing. */
   async test(tenantId: string, input: z.infer<typeof testConnectionInput>): Promise<ConnectionTest> {
     const { list } = await this.explore(tenantId, input)
-    return { count: list.count, fields: list.fields, suggestion: list.suggestion }
+    return { count: list.count, fields: list.fields, general: list.general, suggestion: list.suggestion }
   }
 
   /** Reads it once more with the fields chosen, and only then keeps it. */
   async save(tenantId: string, input: z.infer<typeof saveConnectionInput>, actor: Actor): Promise<{ products: number; skipped: number }> {
     const { url, key, raw, list } = await this.explore(tenantId, input)
-    const mapping = { ...input.fields, listPath: list.listPath, id: list.id, auth: raw.auth }
+    const { fields } = input
     const known = new Set(list.fields.map((f) => f.path))
-    const chosen = [mapping.name, mapping.price, mapping.stock, mapping.available].filter((path) => path !== null)
-    if (chosen.some((path) => !known.has(path))) throw new CatalogConnectionError(422, 'catalog_fields_missing')
+    const chosen = [fields.name, fields.price, fields.stock, fields.available, fields.detail, fields.otherPrice].filter((path) => path !== null)
+    if (chosen.some((path) => !known.has(path)) || (fields.rate !== null && !list.general.some((f) => f.path === fields.rate))) throw new CatalogConnectionError(422, 'catalog_fields_missing')
+    const mapping = { ...fields, rateDate: fields.rate && rateDateBeside(raw.payload, fields.rate), listPath: list.listPath, id: list.id, auth: raw.auth }
     const { catalog, skipped } = toMappedCatalog(raw.payload, mapping)
-    await this.sources.connect(tenantId, { kind: 'mapped_v1', baseUrl: url, apiKey: key, mapping, by: actor })
+    await this.sources.connect(tenantId, { baseUrl: url, apiKey: key, mapping, by: actor })
     return { products: catalog.products.length, skipped }
   }
 
@@ -155,7 +157,6 @@ export class CatalogConnectionService {
     await this.requireTenant(tenantId)
     const url = parsePublicUrl(input.url).href
     const stored = await this.sources.find(tenantId)
-    if (stored && stored.kind !== 'mapped_v1') throw new CatalogConnectionError(409, 'catalog_managed')
     const key = input.apiKey === undefined ? this.storedKeyFor(url, stored) : input.apiKey
     this.countRead(tenantId)
     const raw = await readUnknownCatalog(url, key, this.get)

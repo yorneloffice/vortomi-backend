@@ -156,7 +156,7 @@ describe('answering', () => {
 
   it('a company with its own system answers from it, with its own rate, and not from the inventory', async () => {
     const { conversationId } = await customerWrites('584121000012', '¿Cuánto cuesta la recarga de 19 litros?')
-    const own = { bsPerUsd: 888.1183, rateDate: '2026-10-28', fetchedAt: NOW, stale: false, products: [{ id: 'p1', name: 'Recarga 19L', kind: 'refill' as const, priceUsd: 0.9, priceVes: 799.31, available: true, stock: null }] }
+    const own = { bsPerUsd: 888.1183, rateDate: '2026-10-28', fetchedAt: NOW, stale: false, products: [{ id: 'p1', name: 'Recarga 19L', detail: 'recarga', priceUsd: 0.9, priceVes: 799.31, available: true, stock: null }] }
     const catalogs = { lookup: () => Promise.resolve({ source: 'external' as const, catalog: own }) }
     await new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), { model, platform }, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW, catalogs }).answer(a.tenantId, conversationId)
     const system = model.requests[0]!.system
@@ -171,7 +171,7 @@ describe('answering', () => {
     await t.db.insert(exchangeRates).values({ tenantId: a.tenantId, rate: '900', effectiveDate: '2026-10-27', source: 'bcv' })
     try {
       const { conversationId } = await customerWrites('584121000013', '¿Cuánto cuesta la recarga de 19 litros?')
-      const own = { bsPerUsd: 888.1183, rateDate: '2026-10-28', fetchedAt: NOW, stale: false, products: [{ id: 'p1', name: 'Recarga 19L', kind: 'refill' as const, priceUsd: 0.9, priceVes: 799.31, available: true, stock: null }] }
+      const own = { bsPerUsd: 888.1183, rateDate: '2026-10-28', fetchedAt: NOW, stale: false, products: [{ id: 'p1', name: 'Recarga 19L', detail: 'recarga', priceUsd: 0.9, priceVes: 799.31, available: true, stock: null }] }
       const catalogs = { lookup: () => Promise.resolve({ source: 'external' as const, catalog: own }) }
       await new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), { model, platform }, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW, catalogs }).answer(a.tenantId, conversationId)
       const system = model.requests[0]!.system
