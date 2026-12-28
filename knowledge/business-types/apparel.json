@@ -1,0 +1,55 @@
+{
+  "code": "apparel",
+  "common_documents": ["exchanges"],
+  "documents": [
+    {
+      "id": "sizes",
+      "area": "sales",
+      "title": "Tallas",
+      "summary": "Qué tallas de ropa y calzado se manejan.",
+      "questions": [
+        {
+          "id": "sizes",
+          "kind": "text",
+          "label": "¿Qué tallas manejas?",
+          "placeholder": "Ej.: de la S a la XL, calzado del 35 al 42",
+          "max_length": 120,
+          "text": "Tallas que manejamos: {value}"
+        }
+      ]
+    },
+    {
+      "id": "wholesale-and-layaway",
+      "area": "sales",
+      "title": "Ventas al mayor y apartados",
+      "summary": "Si se vende al mayor, desde cuántas piezas, y si se apartan productos.",
+      "questions": [
+        {
+          "id": "wholesale",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Vendes al mayor?",
+          "options": [
+            { "value": "from_6", "label": "Sí, desde 6 piezas", "text": "Vendemos al mayor desde 6 piezas" },
+            { "value": "from_12", "label": "Sí, desde 12 piezas", "text": "Vendemos al mayor desde 12 piezas" },
+            { "value": "only", "label": "Solo al mayor", "text": "Vendemos solo al mayor" },
+            { "value": "none", "label": "No", "text": "No vendemos al mayor" }
+          ]
+        },
+        {
+          "id": "layaway",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Apartas productos?",
+          "hint": "El agente se lo dice al cliente, pero no aparta nada: eso lo hace tu equipo.",
+          "options": [
+            { "value": "7_days", "label": "Sí, hasta 7 días", "text": "Apartamos productos hasta por 7 días" },
+            { "value": "15_days", "label": "Sí, hasta 15 días", "text": "Apartamos productos hasta por 15 días" },
+            { "value": "30_days", "label": "Sí, hasta 30 días", "text": "Apartamos productos hasta por 30 días" },
+            { "value": "none", "label": "No", "text": "No apartamos productos" }
+          ]
+        }
+      ]
+    }
+  ]
+}

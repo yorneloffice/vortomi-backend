@@ -6,6 +6,7 @@ import { detectList, hasMorePages } from '../../src/modules/catalog-source/catal
 import { parseAmount, toMappedCatalog } from '../../src/modules/catalog-source/catalog-mapping.ts'
 import { CatalogSourceError } from '../../src/modules/catalog-source/catalog-read.ts'
 import { isPublicAddress, parsePublicUrl, publicGet } from '../../src/modules/catalog-source/public-http.ts'
+import { testCatalogRules } from '../helpers/platform.ts'
 
 const MAPPING = { name: 'nombre', price: 'precio', currency: 'USD' as const, stock: 'stock', available: null, listPath: [], id: 'id' }
 const cached = (catalog: ReturnType<typeof toMappedCatalog>['catalog']) => ({ ...catalog, fetchedAt: new Date(0), stale: false })
@@ -92,11 +93,11 @@ describe('reading with the confirmed fields', () => {
 
   it('prices in bolívares become dollars at the company rate, and the order charges what was said', async () => {
     const { catalog } = toMappedCatalog([{ id: 1, nombre: 'Pan', precio: 1000 }], { ...MAPPING, currency: 'VES' })
-    const agent = externalCatalog(cached(catalog), { from: 'company', bsPerUsd: '888.00' })
+    const agent = externalCatalog(testCatalogRules, cached(catalog), { from: 'company', bsPerUsd: '888.00' })
     expect((await agent.search('pan')).products).toEqual([expect.objectContaining({ priceUsd: '1.13', priceBs: '1003.44', availability: 'available' })])
     expect(await agent.resolve('Pan')).toMatchObject({ unitPriceCents: 113 })
     // Without a rate there is no price to give: the agent does not invent one.
-    expect(await externalCatalog(cached(catalog), { from: 'company', bsPerUsd: null }).search('pan')).toMatchObject({ products: [], unavailable: true })
+    expect(await externalCatalog(testCatalogRules, cached(catalog), { from: 'company', bsPerUsd: null }).search('pan')).toMatchObject({ products: [], unavailable: true })
   })
 })
 

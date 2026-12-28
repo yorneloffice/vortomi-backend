@@ -55,7 +55,8 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(20).optional(),
   AGENT_MODEL: z.string().regex(/^[a-z0-9.-]+$/).default('gemini-3.5-flash-lite'),
   // Answers per company and month; past it the conversations go to a person. 0 = no answers.
-  AGENT_MONTHLY_REPLY_CAP: z.coerce.number().int().min(0).max(1_000_000).default(1000),
+  // Unset: the one in knowledge/platform/settings.json.
+  AGENT_MONTHLY_REPLY_CAP: z.coerce.number().int().min(0).max(1_000_000).optional(),
 
   // Files of the chat (mockup web-24). Photos, voice notes and stickers go to Cloudinary
   // ("cloudinary://<key>:<secret>@<cloud>", from its dashboard); documents up to 5 MB to Supabase

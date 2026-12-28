@@ -1,4 +1,7 @@
 import type { HandoffReason } from '../../db/schema/enums.ts'
+import { type AgentSheets, sheetId } from '../knowledge/company-content.ts'
+import { fill } from '../knowledge/placeholders.ts'
+import type { Actions } from '../knowledge/platform.schema.ts'
 import { type OrderQuote, type OrderRequest, type OrderTerms, lineCents, orderRequest, quoteOrder } from '../orders/order-quote.ts'
 import { amountText } from '../payment-methods/payment-message.ts'
 import type { AgentCatalog } from './agent-catalog.ts'
@@ -20,31 +23,24 @@ export interface OrderDesk {
 /** Only the reasons the model may give; the rest are the system's own (orders, errors, limits). */
 const MODEL_REASONS = ['customer_asked', 'purchase', 'agent_unsure'] as const satisfies readonly HandoffReason[]
 
-/**
- * What the customer reads when they asked about products and the company's own system cannot be
- * read. Written by the server, always the same: the customer never learns of the failure, and the
- * team recognises it (with the hand-off reason catalog_unavailable).
- */
-export const CATALOG_DOWN_REPLY = '¡Enseguida te confirmamos, danos un momento! 😊'
-
 /** The order as the model describes it; prices are never part of it. */
-const orderProperties = (terms: OrderTerms) => ({
-  customerName: { type: 'string', description: 'Name the order goes under.' },
+const orderProperties = ({ parameters: said }: Actions['quote_order'], terms: OrderTerms) => ({
+  customerName: { type: 'string', description: said.customer_name },
   items: {
     type: 'array',
-    description: 'Products with the exact catalog name, and how many.',
+    description: said.items,
     items: {
       type: 'object',
-      properties: { product: { type: 'string' }, quantity: { type: 'number', description: 'In the product sale unit, up to 2 decimals: 2 pieces, or 0.15 for 150 g of something sold by the kilo.' } },
+      properties: { product: { type: 'string' }, quantity: { type: 'number', description: said.quantity } },
       required: ['product', 'quantity'],
     },
   },
   fulfillment: { type: 'string', enum: ['pickup', 'delivery'] },
-  zone: { type: 'string', description: 'Delivery zone, as the business names it.' },
-  address: { type: 'string', description: 'Exact delivery address with a reference point.' },
+  zone: { type: 'string', description: said.zone },
+  address: { type: 'string', description: said.address },
   paymentMethod: terms.paymentMethods.length
-    ? { type: 'string', enum: terms.paymentMethods.map((m) => m.name), description: 'The payment method the customer chose.' }
-    : { type: 'string', description: 'How the customer says they will pay (the business has not listed its methods).' },
+    ? { type: 'string', enum: terms.paymentMethods.map((m) => m.name), description: said.payment_method }
+    : { type: 'string', description: said.payment_method_not_listed },
   notes: { type: 'string' },
 })
 
@@ -52,112 +48,136 @@ const usd = (cents: number) => (cents / 100).toFixed(2)
 const bs = (cents: number, rate: string | null) => (rate ? ((cents / 100) * Number(rate)).toFixed(2) : undefined)
 
 /** The summary the model shows the customer: every line, delivery and total, in $ and Bs. */
-function summary(quote: OrderQuote) {
+function summary({ results }: Actions['quote_order'], quote: OrderQuote) {
   const rate = quote.bsPerUsd
   const known = quote.deliveryCents ?? 0
   return {
     lines: quote.lines.map((l) => ({ product: l.name, quantity: l.quantity, unit: l.saleUnit, unitUsd: usd(l.unitPriceCents), unitBs: bs(l.unitPriceCents, rate), lineUsd: usd(lineCents(l)), lineBs: bs(lineCents(l), rate) })),
     delivery:
       quote.request.fulfillment === 'pickup'
-        ? 'pickup at the store'
+        ? results.pickup
         : quote.deliveryCents === null
-          ? 'delivery cost to be confirmed by a person'
+          ? results.delivery_cost_unknown
           : { usd: usd(quote.deliveryCents), bs: bs(quote.deliveryCents, rate), ...(quote.deliveryPieces ? { charged: `${quote.deliveryPieces} × ${usd(quote.deliveryCents / quote.deliveryPieces)}, per piece` } : {}) },
     totalUsd: usd(quote.subtotalCents + known),
     totalBs: bs(quote.subtotalCents + known, rate),
     ...(quote.paymentMethod
       ? { paymentMethod: quote.paymentMethod.name, amountToPay: amountText(quote.subtotalCents + known, quote.paymentMethod.currency, rate, quote.paymentMethod.type === 'binance') }
       : {}),
-    ...(quote.deliveryCents === null && quote.request.fulfillment === 'delivery' ? { note: 'The total does not include delivery yet.' } : {}),
+    ...(quote.deliveryCents === null && quote.request.fulfillment === 'delivery' ? { note: results.total_without_delivery } : {}),
   }
 }
 
 /** The model's arguments as an order request, or what is wrong with them. */
-function readOrder(args: Record<string, unknown>): OrderRequest {
+function readOrder({ results }: Actions['quote_order'], args: Record<string, unknown>): OrderRequest {
   const parsed = orderRequest.safeParse(args)
-  if (!parsed.success) throw new Error(`Incomplete order: ${parsed.error.issues.map((i) => i.path.join('.') || i.message).join(', ')}. Ask the customer for what is missing.`)
+  if (!parsed.success) throw new Error(fill(results.incomplete, { missing: parsed.error.issues.map((i) => i.path.join('.') || i.message).join(', ') }))
   return parsed.data
 }
 
+/** Reasons that only exist in some answers. */
+export interface HandOffCases {
+  /** The company's own product system cannot be read right now. */
+  catalogDown?: boolean
+  /** The company attends at least one area itself. */
+  areasHandedOff?: boolean
+}
+
 /** Passing the chat to a person: the agent's only tool while an order of the customer is in progress. */
-export function handOffTool(intent: AgentIntent, catalogDown = false): AgentTool {
-  const reasons: readonly HandoffReason[] = catalogDown ? [...MODEL_REASONS, 'catalog_unavailable'] : MODEL_REASONS
+export function handOffTool(action: Actions['hand_off_to_person'], intent: AgentIntent, { catalogDown = false, areasHandedOff = false }: HandOffCases = {}): AgentTool {
+  const reasons: readonly HandoffReason[] = [...MODEL_REASONS, ...(areasHandedOff ? (['topic_for_team'] as const) : []), ...(catalogDown ? (['catalog_unavailable'] as const) : [])]
   return {
-    name: 'hand_off_to_person',
-    description:
-      'Passes the conversation to a person of the team, who continues it. Use it when the customer asks for a person ' +
-      '("customer_asked"), wants something you cannot do ("purchase"), or you cannot answer ("agent_unsure").' +
-      (catalogDown ? ' The product list cannot be read now: for any question about products, prices, availability or an order, use "catalog_unavailable".' : ''),
+    name: action.name,
+    description: [action.ai_description, ...(areasHandedOff ? [action.ai_description_when_areas_handed_off] : []), ...(catalogDown ? [action.ai_description_when_catalog_down] : [])].join(' '),
     parameters: { type: 'object', properties: { reason: { type: 'string', enum: [...reasons] } }, required: ['reason'] },
     run: (args) => {
       const reason = args['reason']
       intent.handoff = reasons.find((r) => r === reason) ?? 'agent_unsure'
-      return Promise.resolve({ done: true, tellTheCustomer: 'In first person, say you will check it and get back to them shortly. Do not mention anyone else.' })
+      return Promise.resolve({ done: true, tellTheCustomer: action.results.done })
     },
   }
 }
 
+/** Opening one of the sheets listed in the instructions. */
+function readDocumentTool(action: Actions['read_document'], { documents }: AgentSheets): AgentTool {
+  return {
+    name: action.name,
+    description: action.ai_description,
+    parameters: {
+      type: 'object',
+      properties: { document: { type: 'string', enum: documents.map((_, i) => sheetId(i)), description: action.parameters.document } },
+      required: ['document'],
+    },
+    run: (args) => {
+      const sheet = documents.find((_, i) => sheetId(i) === args['document'])
+      return sheet ? Promise.resolve({ title: sheet.title, text: sheet.body }) : Promise.reject(new Error(action.results.not_found))
+    },
+  }
+}
+
+/** What one company's agent has for this answer. */
+export interface AgentToolbox extends HandOffCases {
+  /** Null when a person of the company attends the sales: the agent neither looks products up nor takes orders. */
+  catalog: AgentCatalog | null
+  desk: OrderDesk | null
+  sheets: AgentSheets
+}
+
 /**
  * The agent's tools for one company. They read only that company's catalog (its inventory or its
- * own system); the only things they write are a confirmed order and the intent to pass the chat
- * to a person. Prices always come from the catalog, never from the model.
+ * own system) and sheets; the only things they write are a confirmed order and the intent to pass
+ * the chat to a person. Prices always come from the catalog, never from the model. What the model
+ * reads about each one is the platform's (knowledge/platform/actions.json); what each one does is here.
  */
-export function agentTools(catalog: AgentCatalog, intent: AgentIntent, desk: OrderDesk | null = null, catalogDown = false): AgentTool[] {
-  const tools: AgentTool[] = [
-    {
-      name: 'search_products',
-      description:
-        'Searches the business catalog by words (product name, brand, model, size, use) and returns matching products ' +
-        'with their price in dollars and bolívares and their availability. Use it before giving any price or stock.',
-      parameters: {
-        type: 'object',
-        properties: { query: { type: 'string', description: 'Words to look for, e.g. "pastillas freno corolla" or "recarga 19".' } },
-        required: ['query'],
-      },
-      run: async (args) => {
-        const found = await catalog.search(typeof args['query'] === 'string' ? args['query'] : '')
-        // Searching while the system cannot be read means they asked about products: a person takes it.
-        if (found.unavailable) intent.handoff = 'catalog_unavailable'
-        return found
-      },
+export function agentTools(actions: Actions, intent: AgentIntent, { catalog, desk, sheets, ...cases }: AgentToolbox): AgentTool[] {
+  const { search_products: search, quote_order: quoting, place_order: placing } = actions
+  const tools: AgentTool[] = [handOffTool(actions.hand_off_to_person, intent, cases)]
+  if (sheets.given === 'listed') tools.push(readDocumentTool(actions.read_document, sheets))
+  if (!catalog) return tools
+
+  tools.unshift({
+    name: search.name,
+    description: search.ai_description,
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string', description: search.parameters.query } },
+      required: ['query'],
     },
-    handOffTool(intent, catalogDown),
-  ]
+    run: async (args) => {
+      const found = await catalog.search(typeof args['query'] === 'string' ? args['query'] : '')
+      // Searching while the system cannot be read means they asked about products: a person takes it.
+      if (found.unavailable) intent.handoff = 'catalog_unavailable'
+      return found
+    },
+  })
   if (!desk) return tools
 
   tools.push(
     {
-      name: 'quote_order',
-      description:
-        'Prices an order with the catalog and the delivery settings, without saving it. Call it once you have the products, ' +
-        'quantities, pickup or delivery (zone and exact address), name and payment method; show the customer the summary it ' +
-        'returns and ask them to confirm.',
-      parameters: { type: 'object', properties: orderProperties(desk.terms), required: ['customerName', 'items', 'fulfillment'] },
-      run: async (args) => summary(await quoteOrder(readOrder(args), catalog, desk.terms)),
+      name: quoting.name,
+      description: quoting.ai_description,
+      parameters: { type: 'object', properties: orderProperties(quoting, desk.terms), required: ['customerName', 'items', 'fulfillment'] },
+      run: async (args) => summary(quoting, await quoteOrder(readOrder(quoting, args), catalog, desk.terms)),
     },
     {
-      name: 'place_order',
-      description:
-        'Saves the order and passes it to a person of the team, who confirms payment and delivery. Only after the customer ' +
-        'clearly confirmed the summary of quote_order, with exactly the same data.',
+      name: placing.name,
+      description: placing.ai_description,
       parameters: {
         type: 'object',
-        properties: { ...orderProperties(desk.terms), customerConfirmed: { type: 'boolean', description: 'True only if the customer confirmed the summary.' } },
+        properties: { ...orderProperties(quoting, desk.terms), customerConfirmed: { type: 'boolean', description: placing.parameters.customer_confirmed } },
         required: ['customerName', 'items', 'fulfillment', 'customerConfirmed'],
       },
       run: async (args) => {
-        if (args['customerConfirmed'] !== true) throw new Error('The customer has not confirmed the summary yet: show it and ask them to confirm first.')
-        const quote = await quoteOrder(readOrder(args), catalog, desk.terms)
+        if (args['customerConfirmed'] !== true) throw new Error(placing.results.not_confirmed)
+        const quote = await quoteOrder(readOrder(quoting, args), catalog, desk.terms)
         const { code } = await desk.place(quote)
         intent.handoff = 'order_placed'
         intent.placed = { code, quote }
         // The code stays internal: customers are never given it.
         return {
           saved: true,
-          ...summary(quote),
-          tellTheCustomer: quote.paymentMethod
-            ? 'The business answers the customer itself with the payment details: your reply is not sent this time.'
-            : 'Thank the customer and tell them, in first person, that you will send them how to pay and confirm the delivery shortly.',
+          ...summary(quoting, quote),
+          tellTheCustomer: quote.paymentMethod ? placing.results.saved_with_method : placing.results.saved_without_method,
         }
       },
     },

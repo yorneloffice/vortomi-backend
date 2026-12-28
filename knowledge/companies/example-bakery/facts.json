@@ -1,0 +1,6 @@
+{
+  "facts": [
+    { "key": "address", "value": "Calle Ejemplo, local 1, Valencia" },
+    { "key": "instagram", "value": "@panaderia.ejemplo" }
+  ]
+}

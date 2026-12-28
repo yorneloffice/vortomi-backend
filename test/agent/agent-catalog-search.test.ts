@@ -6,13 +6,14 @@ import { productCategories, productVariants, products } from '../../src/db/schem
 import { searchInventory, searchTerms } from '../../src/modules/agent/agent-catalog.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
+import { testCatalogRules } from '../helpers/platform.ts'
 
 let t: TestDatabase
 let a: SeededTenant
 /** The second company of the seed: it gets a big catalog of its own. */
 let b: SeededTenant
 
-const names = async (query: string) => ((await searchInventory(t.db, a.tenantId, query, null)).products as { name: string }[]).map((p) => p.name).sort()
+const names = async (query: string) => ((await searchInventory(testCatalogRules, t.db, a.tenantId, query, null)).products as { name: string }[]).map((p) => p.name).sort()
 
 beforeAll(async () => {
   t = await createTestDatabase()
@@ -36,10 +37,10 @@ afterAll(async () => {
 
 describe('what is looked for in what the customer wrote', () => {
   it('drops signs, accents and filler words, and keeps a plural as its stem', () => {
-    expect(searchTerms('Hola, ¿tienen golfeados?')).toEqual(['golfeado'])
-    expect(searchTerms('¿Cuánto cuestan los cafés?')).toEqual(['caf'])
-    expect(searchTerms('Quiero 2 panes')).toEqual(['2', 'pan'])
-    expect(searchTerms('hola, buenas tardes')).toEqual([])
+    expect(searchTerms('Hola, ¿tienen golfeados?', testCatalogRules.minWord)).toEqual(['golfeado'])
+    expect(searchTerms('¿Cuánto cuestan los cafés?', testCatalogRules.minWord)).toEqual(['caf'])
+    expect(searchTerms('Quiero 2 panes', testCatalogRules.minWord)).toEqual(['2', 'pan'])
+    expect(searchTerms('hola, buenas tardes', testCatalogRules.minWord)).toEqual([])
   })
 })
 
@@ -57,19 +58,19 @@ describe('the agent searching the inventory', () => {
   })
 
   it('a sentence of filler words finds nothing, not every description with «con»', async () => {
-    expect(await searchInventory(t.db, a.tenantId, '¿Hay algo con para hoy?', null)).toMatchObject({ products: [] })
+    expect(await searchInventory(testCatalogRules, t.db, a.tenantId, '¿Hay algo con para hoy?', null)).toMatchObject({ products: [] })
   })
 })
 
 describe('asking for the list', () => {
   it('«dame una lista de lo que venden con sus precios» gives the products, with their prices', async () => {
-    const list = (await searchInventory(t.db, a.tenantId, 'dame una lista de lo que venden con sus precios', null)).products as { name: string; versions: { priceUsd: string }[] }[]
+    const list = (await searchInventory(testCatalogRules, t.db, a.tenantId, 'dame una lista de lo que venden con sus precios', null)).products as { name: string; versions: { priceUsd: string }[] }[]
     expect(list.map((p) => p.name)).toEqual(['Café con leche', 'Golfeado', 'Pan francés (canilla)', 'Torta de chocolate (porción)'])
     expect(list[0]!.versions[0]!.priceUsd).toBe('1.50')
   })
 
   it('a small catalog goes whole before the model, as a company\'s own one does', async () => {
-    expect((await searchInventory(t.db, a.tenantId, 'hola', null, 'prompt')).products).toHaveLength(4)
+    expect((await searchInventory(testCatalogRules, t.db, a.tenantId, 'hola', null, 'prompt')).products).toHaveLength(4)
   })
 
   it('a big catalog (more than 50): only what the words name, nothing for a greeting, the first 50 for the list', async () => {
@@ -79,9 +80,9 @@ describe('asking for the list', () => {
     }
     const [golfeado] = await t.db.insert(products).values({ tenantId: b.tenantId, stockMode: 'units', name: 'Golfeado' }).returning({ id: products.id })
     await t.db.insert(productVariants).values({ tenantId: b.tenantId, productId: golfeado!.id, name: 'Única', sku: 'GOL-1', priceCents: 150 })
-    expect((await searchInventory(t.db, b.tenantId, 'hola', null, 'prompt')).products).toEqual([])
-    expect(((await searchInventory(t.db, b.tenantId, '¿tienen golfeados?', null, 'prompt')).products as { name: string }[]).map((p) => p.name)).toEqual(['Golfeado'])
-    expect((await searchInventory(t.db, b.tenantId, 'dame la lista', null)).products).toHaveLength(50)
-    expect((await searchInventory(t.db, b.tenantId, 'dame la lista', null, 'prompt')).products).toHaveLength(50)
+    expect((await searchInventory(testCatalogRules, t.db, b.tenantId, 'hola', null, 'prompt')).products).toEqual([])
+    expect(((await searchInventory(testCatalogRules, t.db, b.tenantId, '¿tienen golfeados?', null, 'prompt')).products as { name: string }[]).map((p) => p.name)).toEqual(['Golfeado'])
+    expect((await searchInventory(testCatalogRules, t.db, b.tenantId, 'dame la lista', null)).products).toHaveLength(50)
+    expect((await searchInventory(testCatalogRules, t.db, b.tenantId, 'dame la lista', null, 'prompt')).products).toHaveLength(50)
   })
 })

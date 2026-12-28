@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { LOG_REDACT_PATHS, buildApp, redactUrl } from './app.ts'
 import { loadEnv, signupSettings } from './config/env.ts'
 import { setBillingEnforcement } from './modules/subscriptions/billing-enforcement.ts'
@@ -15,8 +16,9 @@ import { WebhookInbox } from './modules/inbox/webhook-inbox.ts'
 import { WEBHOOK_MAX_ATTEMPTS, WebhookProcessor } from './modules/inbox/webhook-processor.ts'
 import { BcvRateService } from './modules/exchange-rates/bcv-rate.service.ts'
 import { HttpBcvSource } from './modules/exchange-rates/bcv-source.ts'
-import { GeminiModel } from './modules/agent/gemini-model.ts'
+import { GeminiModel, modelLimits } from './modules/agent/gemini-model.ts'
 import { SalesAgent } from './modules/agent/sales-agent.ts'
+import { type Knowledge, loadKnowledge } from './modules/knowledge/knowledge.ts'
 import { CatalogConnectionService } from './modules/catalog-source/catalog-connection-service.ts'
 import { CatalogSources } from './modules/catalog-source/catalog-sources.ts'
 import { CatalogCache } from './modules/catalog-source/external-catalog.ts'
@@ -49,14 +51,23 @@ const APP_WATCH_INTERVAL_MS = 15 * 60_000
 /** How often the monthly charges that fell due are looked for. */
 const BILLING_INTERVAL_MS = 15 * 60_000
 const WEBHOOK_KEEP_MS = 30 * 24 * 60 * 60_000
-/** The agent waits this long after a customer message: several quick messages get one answer. */
-const AGENT_DEBOUNCE_MS = 4_000
+/** The agent's rules, actions and limits; it ships next to dist/ (and to src/ in development). */
+const KNOWLEDGE_DIR = fileURLToPath(new URL('../knowledge/', import.meta.url))
 // Automatic answers running at once (each may wait on Meta or on a download); below the database pool.
 const AUTO_REPLY_CONCURRENCY = 3
 // On shutdown, how long answers on their way get to finish (Gemini's free tier takes 20-30 s).
 const SHUTDOWN_ANSWERS_MS = 45_000
 /** Events that may bring a file to copy (photos, voice notes, stickers, documents). */
 const MEDIA_EVENTS = new Set<WhatsAppEvent['kind']>(['inbound_message', 'owner_echo', 'history_chunk', 'history_media'])
+
+/** The agent's knowledge, or why it cannot be used: a mistake there turns the agent off, never the inbox. */
+function readKnowledge(): { knowledge: Knowledge | null; error: unknown } {
+  try {
+    return { knowledge: loadKnowledge(KNOWLEDGE_DIR), error: null }
+  } catch (error) {
+    return { knowledge: null, error }
+  }
+}
 
 async function main(): Promise<void> {
   if (existsSync('.env')) process.loadEnvFile('.env')
@@ -79,6 +90,11 @@ async function main(): Promise<void> {
     },
     ...(env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
   }
+
+  const { knowledge, error: knowledgeError } = readKnowledge()
+  const platform = knowledge?.platform
+  // The variable wins over the file, to change the cap without a deploy.
+  const monthlyCap = env.AGENT_MONTHLY_REPLY_CAP ?? platform?.settings.usage.monthly_replies_per_company ?? 0
 
   const cipher = new CredentialCipher(env.CREDENTIALS_ENCRYPTION_KEY)
   const credentials = new ChannelCredentials(db, cipher)
@@ -139,7 +155,7 @@ async function main(): Promise<void> {
       accountPasswords: env.SUPABASE_SECRET_KEY ? new SupabaseAccountPasswords(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY) : null,
       // «Cambiar correo» in the console (mockup web-55): same admin API and key.
       accountEmails: env.SUPABASE_SECRET_KEY ? new SupabaseAccountEmails(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY) : null,
-      agent: { modelReady: Boolean(env.GEMINI_API_KEY), monthlyCap: env.AGENT_MONTHLY_REPLY_CAP },
+      agent: { modelReady: Boolean(env.GEMINI_API_KEY && platform), monthlyCap, knowledge },
       ...(signup
         ? {
             signup: {
@@ -156,10 +172,12 @@ async function main(): Promise<void> {
   )
 
   // Automatic answers: the sales agent where its company keeps it on, else the away message.
-  // Without a model key the agent stays off for every company.
+  // Without a model key, or with a mistake in its knowledge, the agent stays off for every company.
+  if (knowledgeError) app.log.error({ err: knowledgeError }, 'Agent knowledge could not be loaded: the agent is off for every company')
   const delivery = new BotDelivery(db, credentials, cloudApi, cloudApi, app.log)
-  const model = env.GEMINI_API_KEY ? new GeminiModel(env.GEMINI_API_KEY, env.AGENT_MODEL) : null
-  const salesAgent = new SalesAgent(db, delivery, model, { monthlyCap: env.AGENT_MONTHLY_REPLY_CAP, debounceMs: AGENT_DEBOUNCE_MS, log: app.log, catalogs })
+  const brain = env.GEMINI_API_KEY && platform ? { model: new GeminiModel(env.GEMINI_API_KEY, env.AGENT_MODEL, modelLimits(platform)), platform } : null
+  const debounceMs = (platform?.settings.conversation.wait_before_answer_seconds ?? 0) * 1000
+  const salesAgent = new SalesAgent(db, delivery, brain, { monthlyCap, debounceMs, log: app.log, catalogs })
   const receipts = new ReceiptCollector(db, credentials, cloudApi, delivery, app.log)
   const autoResponder = new AutoResponder(salesAgent, new AwayReplyService(db, delivery, app.log), app.log, receipts, companyIsActive(db))
   // Automatic answers run apart from the webhook queue, in order per conversation and a few at once:

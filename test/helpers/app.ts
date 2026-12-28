@@ -26,6 +26,7 @@ import { BcvRateService } from '../../src/modules/exchange-rates/bcv-rate.servic
 import { BcvReadError, type BcvSource } from '../../src/modules/exchange-rates/bcv-source.ts'
 import { InboxFeed } from '../../src/modules/realtime/inbox-feed.ts'
 import { testVerifier } from './auth.ts'
+import { knowledge } from './platform.ts'
 import type { AuthenticatorFactors } from '../../src/modules/platform/authenticator-factors.ts'
 import type { StaffAccount, StaffAccounts, StaffSession } from '../../src/modules/platform/staff-accounts.ts'
 import { APP_SECRET, VERIFY_TOKEN } from './meta-payloads.ts'
@@ -234,6 +235,7 @@ export function buildTestApp(db: Database, overrides: Partial<AppDependencies> =
       staffAccounts: new FakeStaffAccounts(),
       accountPasswords: new FakeAccountPasswords(),
       accountEmails: new FakeAccountEmails(),
+      agent: { modelReady: false, monthlyCap: 1000, knowledge },
       ...overrides,
     },
     false,

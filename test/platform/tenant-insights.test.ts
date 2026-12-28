@@ -45,7 +45,7 @@ beforeAll(async () => {
   await seedAssignees(t.db, a.tenantId, second, who.laura)
   await t.db.insert(messages).values({ tenantId: a.tenantId, conversationId: conversationOfAna, waMessageId: 'w-old', direction: 'out', author: 'staff', authorUserId: who.laura, type: 'text', body: 'listo', createdAt: new Date(Date.now() - 8 * DAY) })
 
-  await t.db.insert(agentSettings).values({ tenantId: a.tenantId, enabled: true, businessInfo: 'Repuestos para carros' })
+  await t.db.insert(agentSettings).values({ tenantId: a.tenantId, enabled: true, facts: { address: 'Av. Bolívar, Valencia' } })
   await t.db.insert(agentUsage).values({ tenantId: a.tenantId, month: monthOf(new Date()), replies: 640 })
   await t.db.insert(paymentMethods).values({ tenantId: a.tenantId, type: 'pago_movil', name: 'Pago móvil' })
   await t.db.insert(invitations).values({

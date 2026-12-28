@@ -18,6 +18,7 @@ import { FakeSender, buildTestApp, silentLog, testCredentials } from '../helpers
 import { bearer, seedAssignees, seedMembership, seedUser } from '../helpers/auth.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
+import { platform } from '../helpers/platform.ts'
 
 class FakeModel implements ChatModel {
   calls: { name: string; args: Record<string, unknown> }[] = []
@@ -107,7 +108,7 @@ beforeEach(() => {
 })
 
 const agent = () =>
-  new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), model, {
+  new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), { model, platform }, {
     monthlyCap: 1000,
     debounceMs: 60_000,
     log: silentLog,

@@ -6,12 +6,11 @@ import { and, eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import * as schema from '../../src/db/schema/index.ts'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { agentSettings, agentUsage, conversations, exchangeRates, messages, productVariants, products, tenantSettings } from '../../src/db/schema/index.ts'
+import { agentDocuments, agentSettings, agentUsage, conversations, exchangeRates, messages, productVariants, products, tenantSettings } from '../../src/db/schema/index.ts'
 import type { ChatModel, ChatReply, ChatRequest } from '../../src/modules/agent/chat-model.ts'
 import { ModelBusyError } from '../../src/modules/agent/chat-model.ts'
 import { mediaTurn } from '../../src/modules/agent/media-turn.ts'
 import { SalesAgent, monthOf } from '../../src/modules/agent/sales-agent.ts'
-import { CATALOG_DOWN_REPLY } from '../../src/modules/agent/agent-tools.ts'
 import type { ChannelCredentials } from '../../src/modules/channels/channel-credentials.ts'
 import { IngestService } from '../../src/modules/conversations/ingest.service.ts'
 import { OwnerAppIngest } from '../../src/modules/conversations/owner-app-ingest.ts'
@@ -25,6 +24,7 @@ import { FakeSender, silentLog, testCredentials } from '../helpers/app.ts'
 import { seedAssignees, seedMembership, seedUser } from '../helpers/auth.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
+import { platform } from '../helpers/platform.ts'
 
 /** Plays the model: runs the tools it is told to, records what it was given, answers a fixed text. */
 class FakeModel implements ChatModel {
@@ -61,7 +61,7 @@ beforeAll(async () => {
   await seedMembership(t.db, a.tenantId, who.laura, { role: 'admin' })
   await seedMembership(t.db, a.tenantId, who.carlos)
   await t.db.insert(tenantSettings).values({ tenantId: a.tenantId, awayMessage: 'Ya cerramos.' })
-  await t.db.insert(agentSettings).values({ tenantId: a.tenantId, enabled: true, assistantName: 'Ana', businessInfo: 'Estamos en Av. Bolívar, Valencia. Pago Móvil y Zelle.' })
+  await t.db.insert(agentSettings).values({ tenantId: a.tenantId, enabled: true, assistantName: 'Ana', facts: { address: 'Av. Bolívar, Valencia' } })
   await t.db.insert(agentSettings).values({ tenantId: b.tenantId, enabled: false })
   // The same product name in both companies: the agent of A must only ever see A's.
   for (const [tenant, price] of [[a, 3800], [b, 9999]] as const) {
@@ -80,7 +80,7 @@ beforeEach(() => {
 })
 
 const agentWith = (chat: ChatModel | null, cap = 1000) =>
-  new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), chat, { monthlyCap: cap, debounceMs: 60_000, log: silentLog, now: () => NOW })
+  new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), chat && { model: chat, platform }, { monthlyCap: cap, debounceMs: 60_000, log: silentLog, now: () => NOW })
 
 /** A customer of company A writes; returns its conversation and message id. */
 async function customerWrites(from: string, body = '¿Tienen pastillas de freno?') {
@@ -144,7 +144,7 @@ describe('answering', () => {
     const { conversationId } = await customerWrites('584121000011', '¿Cuánto cuestan las pastillas de freno?')
     const typed: string[] = []
     const typing = { showTyping: (m: { waMessageId: string }) => Promise.resolve(void typed.push(m.waMessageId)) }
-    const agent = new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender, typing), model, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW })
+    const agent = new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender, typing), { model, platform }, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW })
     await agent.answer(a.tenantId, conversationId)
     const system = model.requests[0]!.system
     expect(system).toContain('already searched for you')
@@ -158,7 +158,7 @@ describe('answering', () => {
     const { conversationId } = await customerWrites('584121000012', '¿Cuánto cuesta la recarga de 19 litros?')
     const own = { bsPerUsd: 888.1183, rateDate: '2026-10-28', fetchedAt: NOW, stale: false, products: [{ id: 'p1', name: 'Recarga 19L', kind: 'refill' as const, priceUsd: 0.9, priceVes: 799.31, available: true, stock: null }] }
     const catalogs = { lookup: () => Promise.resolve({ source: 'external' as const, catalog: own }) }
-    await new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), model, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW, catalogs }).answer(a.tenantId, conversationId)
+    await new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), { model, platform }, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW, catalogs }).answer(a.tenantId, conversationId)
     const system = model.requests[0]!.system
     expect(system).toContain('Recarga 19L')
     expect(system).toContain('"priceBs":"799.31"')
@@ -173,7 +173,7 @@ describe('answering', () => {
       const { conversationId } = await customerWrites('584121000013', '¿Cuánto cuesta la recarga de 19 litros?')
       const own = { bsPerUsd: 888.1183, rateDate: '2026-10-28', fetchedAt: NOW, stale: false, products: [{ id: 'p1', name: 'Recarga 19L', kind: 'refill' as const, priceUsd: 0.9, priceVes: 799.31, available: true, stock: null }] }
       const catalogs = { lookup: () => Promise.resolve({ source: 'external' as const, catalog: own }) }
-      await new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), model, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW, catalogs }).answer(a.tenantId, conversationId)
+      await new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), { model, platform }, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW, catalogs }).answer(a.tenantId, conversationId)
       const system = model.requests[0]!.system
       expect(system).toContain('"priceBs":"810.00"')
       expect(system).toContain('900.00 Bs per dollar')
@@ -277,7 +277,7 @@ describe('never losing or doubling an answer', () => {
   it('the restart query sends no raw Date to the driver (postgres-js rejects it inside sql``; PGlite does not)', async () => {
     const params: unknown[] = []
     const logged = drizzle(t.client, { schema, logger: { logQuery: (_query, values) => void params.push(...values) } })
-    await new SalesAgent(logged, new BotDelivery(logged, credentials, sender), model, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW }).resumePending()
+    await new SalesAgent(logged, new BotDelivery(logged, credentials, sender), { model, platform }, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW }).resumePending()
     expect(params.length).toBeGreaterThan(0)
     expect(params.filter((value) => value instanceof Date)).toEqual([])
   })
@@ -293,7 +293,7 @@ describe('never losing or doubling an answer', () => {
 
 describe('when the company\'s own product system cannot be read', () => {
   const down = (chat: ChatModel) =>
-    new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), chat, {
+    new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), { model: chat, platform }, {
       monthlyCap: 1000,
       debounceMs: 60_000,
       log: silentLog,
@@ -306,7 +306,7 @@ describe('when the company\'s own product system cannot be read', () => {
     model.toolCalls = [{ name: 'search_products', args: { query: 'recarga 19' } }]
     model.answer = 'Uy, no puedo ver los precios porque el sistema está caído.'
     await down(model).answer(a.tenantId, conversationId)
-    expect(await botMessages(conversationId)).toEqual([{ body: CATALOG_DOWN_REPLY }])
+    expect(await botMessages(conversationId)).toEqual([{ body: platform.phrases['catalog.cannot_be_read'] }])
     expect(await handoff(conversationId)).toBe('catalog_unavailable')
   })
 
@@ -314,7 +314,7 @@ describe('when the company\'s own product system cannot be read', () => {
     const { conversationId } = await customerWrites('584125559002', 'Quiero 2 recargas de 12')
     model.toolCalls = [{ name: 'hand_off_to_person', args: { reason: 'catalog_unavailable' } }]
     await down(model).answer(a.tenantId, conversationId)
-    expect(await botMessages(conversationId)).toEqual([{ body: CATALOG_DOWN_REPLY }])
+    expect(await botMessages(conversationId)).toEqual([{ body: platform.phrases['catalog.cannot_be_read'] }])
     expect(await handoff(conversationId)).toBe('catalog_unavailable')
   })
 
@@ -352,7 +352,7 @@ describe('when the owner answers from the WhatsApp Business app (coexistence)', 
       }),
     )
   const agentAt = (now: Date) =>
-    new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), model, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => now })
+    new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), { model, platform }, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => now })
   const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000)
 
   it('stays quiet in that conversation for 30 minutes after the owner\'s last message', async () => {
@@ -486,12 +486,57 @@ describe('files the agent cannot see or hear', () => {
 
 describe('the fixed lines for files', () => {
   it('while the business is closed, one line for every kind, with no promise of a quick answer', () => {
-    expect(mediaTurn([{ type: 'audio', body: null }], false)).toEqual({ reply: '¡Recibido! 😊 Ahorita estamos cerrados, pero apenas abramos te respondo.' })
+    expect(mediaTurn(platform.phrases, [{ type: 'audio', body: null }], false)).toEqual({ reply: '¡Recibido! 😊 Ahorita estamos cerrados, pero apenas abramos te respondo.' })
   })
 
   it('the newest file without text decides; text and files together still go to a person', () => {
-    expect(mediaTurn([{ type: 'document', body: null }, { type: 'text', body: 'Hola' }], true)).toEqual({ reply: '¡Me llegó el documento! Dame un momentico 😊' })
-    expect(mediaTurn([{ type: 'text', body: 'Hola' }, { type: 'sticker', body: null }], true)).toBeNull()
-    expect(mediaTurn([{ type: 'text', body: 'Hola' }], true)).toBeNull()
+    expect(mediaTurn(platform.phrases, [{ type: 'document', body: null }, { type: 'text', body: 'Hola' }], true)).toEqual({ reply: '¡Me llegó el documento! Dame un momentico 😊' })
+    expect(mediaTurn(platform.phrases, [{ type: 'text', body: 'Hola' }, { type: 'sticker', body: null }], true)).toBeNull()
+    expect(mediaTurn(platform.phrases, [{ type: 'text', body: 'Hola' }], true)).toBeNull()
+  })
+})
+
+describe('what the company chose in «Quién atiende» and wrote in its sheets', () => {
+  const choose = (areaModes: object) => t.db.update(agentSettings).set({ areaModes }).where(eq(agentSettings.tenantId, a.tenantId))
+
+  it('passes a claim to a person, marked as a topic of the team', async () => {
+    const { conversationId } = await customerWrites('584125559301', 'Las pastillas salieron malas')
+    model.toolCalls = [{ name: 'hand_off_to_person', args: { reason: 'topic_for_team' } }]
+    await agentWith(model).answer(a.tenantId, conversationId)
+    expect(await handoff(conversationId)).toBe('topic_for_team')
+  })
+
+  it('with the sales on a person, the agent has no catalog nor orders to use', async () => {
+    await choose({ sales: 'hands_off' })
+    try {
+      const { conversationId } = await customerWrites('584125559302', '¿Precio de las pastillas de freno?')
+      await agentWith(model).answer(a.tenantId, conversationId)
+      const [request] = model.requests
+      expect(request!.tools.map((tool) => tool.name)).toEqual(['hand_off_to_person'])
+      expect(request!.system).not.toContain('38.00')
+    } finally {
+      await choose({})
+    }
+  })
+
+  it('opens a long sheet of its company when it needs it: never an inactive one nor another company\'s', async () => {
+    const long = (word: string) => `${word} ${'x'.repeat(2500)}`
+    const base = { area: 'information', summary: 'Un tema.' } as const
+    const sheets = [
+      { ...base, tenantId: a.tenantId, title: 'Garantía', body: long('TRES-MESES') },
+      { ...base, tenantId: a.tenantId, title: 'Cambios', body: long('SIETE-DIAS') },
+      { ...base, tenantId: a.tenantId, title: 'Promo vieja', body: long('APAGADA'), active: false },
+      { ...base, tenantId: b.tenantId, title: 'Ajena', body: long('DE-OTRA-EMPRESA') },
+    ]
+    // One by one: they are listed in the order they were created.
+    for (const sheet of sheets) await t.db.insert(agentDocuments).values(sheet)
+    const { conversationId } = await customerWrites('584125559303', '¿Aceptan cambios?')
+    model.toolCalls = [{ name: 'read_document', args: { document: '2' } }]
+    await agentWith(model).answer(a.tenantId, conversationId)
+    const { system } = model.requests[0]!
+    expect(system).toContain('- 1: Garantía. Un tema.')
+    expect(system).not.toMatch(/Promo vieja|Ajena|TRES-MESES/)
+    expect(model.toolResults).toEqual([{ title: 'Cambios', text: long('SIETE-DIAS') }])
+    await t.db.delete(agentDocuments)
   })
 })

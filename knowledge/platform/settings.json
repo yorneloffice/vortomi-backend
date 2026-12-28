@@ -1,0 +1,175 @@
+{
+  "model": {
+    "max_tool_rounds": 4,
+    "max_output_tokens": 2048,
+    "timeout_seconds": 60,
+    "retry_delays_seconds": [2, 6],
+    "max_retry_after_seconds": 15
+  },
+  "conversation": {
+    "history_messages": 20,
+    "wait_before_answer_seconds": 4,
+    "ignore_messages_older_than_minutes": 10
+  },
+  "usage": {
+    "monthly_replies_per_company": 1000
+  },
+  "catalog": {
+    "whole_catalog_up_to_products": 50,
+    "max_products_per_search": 6,
+    "max_variants_per_product": 12,
+    "min_word_length": 3
+  },
+  "content": {
+    "max_documents": 30,
+    "max_characters_per_title": 80,
+    "max_characters_per_summary": 200,
+    "max_characters_per_document": 4000,
+    "whole_documents_up_to_characters": 4000
+  },
+  "business_types": {
+    "without_general_advice": ["pharmacy", "health"]
+  },
+  "company_options": {
+    "assistant_name": { "default": "Asistente", "max_length": 40 },
+    "tone": {
+      "default": "friendly",
+      "options": [
+        {
+          "value": "friendly",
+          "label": "Cercano",
+          "text": "Warm, casual and close, like someone of the shop chatting on WhatsApp. You may use an emoji now and then."
+        },
+        {
+          "value": "formal",
+          "label": "Formal",
+          "text": "Polite and formal: address the customer as \"usted\". No emojis."
+        },
+        {
+          "value": "brief",
+          "label": "Breve",
+          "text": "Short and direct: one or two sentences per answer. No emojis."
+        }
+      ]
+    },
+    "schedule": {
+      "default": "always",
+      "options": [
+        { "value": "always", "label": "Siempre" },
+        { "value": "after_hours", "label": "Solo fuera de horario" }
+      ]
+    },
+    "human_pause_minutes": {
+      "default": 30,
+      "options": [
+        { "value": 0, "label": "Nunca" },
+        { "value": 5, "label": "5 minutos" },
+        { "value": 10, "label": "10 minutos" },
+        { "value": 15, "label": "15 minutos" },
+        { "value": 30, "label": "30 minutos" },
+        { "value": 60, "label": "1 hora" }
+      ]
+    },
+    "facts": [
+      {
+        "key": "address",
+        "label": "Dirección",
+        "placeholder": "Ej.: Av. Bolívar, Valencia",
+        "max_length": 200,
+        "shown": "always",
+        "format": "text",
+        "text": "Estamos en {value}."
+      },
+      {
+        "key": "instagram",
+        "label": "Instagram",
+        "placeholder": "Ej.: @tunegocio",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "handle",
+        "text": "Instagram: {value}."
+      },
+      {
+        "key": "facebook",
+        "label": "Facebook",
+        "placeholder": "Ej.: Tu Negocio, o el enlace de tu página",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "text",
+        "text": "Facebook: {value}."
+      },
+      {
+        "key": "whatsapp",
+        "label": "Otro WhatsApp",
+        "placeholder": "Ej.: 0412-555-0101, para mayoristas",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "text",
+        "text": "Otro WhatsApp: {value}."
+      },
+      {
+        "key": "tiktok",
+        "label": "TikTok",
+        "placeholder": "Ej.: @tunegocio",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "handle",
+        "text": "TikTok: {value}."
+      },
+      {
+        "key": "x",
+        "label": "X (Twitter)",
+        "placeholder": "Ej.: @tunegocio",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "handle",
+        "text": "X (Twitter): {value}."
+      },
+      {
+        "key": "telegram",
+        "label": "Telegram",
+        "placeholder": "Ej.: @tunegocio",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "handle",
+        "text": "Telegram: {value}."
+      },
+      {
+        "key": "youtube",
+        "label": "YouTube",
+        "placeholder": "Ej.: el nombre o el enlace de tu canal",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "text",
+        "text": "YouTube: {value}."
+      },
+      {
+        "key": "website",
+        "label": "Página web",
+        "placeholder": "Ej.: www.tunegocio.com",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "text",
+        "text": "Página web: {value}."
+      },
+      {
+        "key": "email",
+        "label": "Correo",
+        "placeholder": "Ej.: ventas@tunegocio.com",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "text",
+        "text": "Correo: {value}."
+      },
+      {
+        "key": "phone",
+        "label": "Teléfono para llamar",
+        "placeholder": "Ej.: 0241-555-0101",
+        "max_length": 200,
+        "shown": "when_added",
+        "format": "text",
+        "text": "Teléfono para llamar: {value}."
+      }
+    ]
+  }
+}

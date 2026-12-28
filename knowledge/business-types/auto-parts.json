@@ -1,0 +1,36 @@
+{
+  "code": "auto_parts",
+  "common_documents": ["warranty", "exchanges"],
+  "documents": [
+    {
+      "id": "finding-a-part",
+      "area": "sales",
+      "title": "Cómo buscamos un repuesto",
+      "summary": "Qué datos del vehículo hacen falta para buscar un repuesto y si son originales o genéricos.",
+      "questions": [
+        {
+          "id": "vehicle",
+          "kind": "choice",
+          "show": "list",
+          "label": "¿Qué datos del vehículo necesitas?",
+          "options": [
+            { "value": "basic", "label": "Marca, modelo y año", "text": "Para buscar un repuesto necesitamos la marca, el modelo y el año del vehículo" },
+            { "value": "engine", "label": "También el motor", "text": "Para buscar un repuesto necesitamos la marca, el modelo, el año y el motor del vehículo" },
+            { "value": "serial", "label": "También el serial de carrocería", "text": "Para buscar un repuesto necesitamos la marca, el modelo, el año y el serial de carrocería del vehículo" }
+          ]
+        },
+        {
+          "id": "origin",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Son originales o genéricos?",
+          "options": [
+            { "value": "original", "label": "Originales", "text": "Vendemos repuestos originales" },
+            { "value": "generic", "label": "Genéricos", "text": "Vendemos repuestos genéricos" },
+            { "value": "both", "label": "De los dos", "text": "Vendemos repuestos originales y genéricos" }
+          ]
+        }
+      ]
+    }
+  ]
+}

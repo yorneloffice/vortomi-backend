@@ -156,8 +156,17 @@ export const DEFAULT_HUMAN_PAUSE_MINUTES: HumanPauseMinutes = 30
 
 /** Why a conversation was passed from the agent to a person ('purchase': orders are taken by people, for now). */
 // catalog_unavailable: the customer asked about products while the company's own system could not be read.
-export const HANDOFF_REASONS = ['customer_asked', 'purchase', 'order_placed', 'agent_unsure', 'agent_error', 'limit_reached', 'catalog_unavailable', 'media_received'] as const
+// topic_for_team: the message is about an area the company chose to attend itself (Ajustes → Agente → Quién atiende).
+export const HANDOFF_REASONS = ['customer_asked', 'purchase', 'order_placed', 'agent_unsure', 'agent_error', 'limit_reached', 'catalog_unavailable', 'media_received', 'topic_for_team'] as const
 export type HandoffReason = (typeof HANDOFF_REASONS)[number]
+
+/** The topics a company tells apart: who attends each one, and what each information sheet is about (knowledge/platform/areas.json). */
+export const AGENT_AREAS = ['information', 'sales', 'payments', 'deliveries', 'claims'] as const
+export type AgentArea = (typeof AGENT_AREAS)[number]
+
+/** Who attends an area: the agent, or a person. 'answers_and_notifies' is written down but not programmed. */
+export const AREA_MODES = ['answers', 'answers_and_notifies', 'hands_off'] as const
+export type AreaMode = (typeof AREA_MODES)[number]
 
 /**
  * A company's own system the agent reads its catalog from, instead of Vortomi's inventory

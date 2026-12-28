@@ -1,0 +1,21 @@
+{
+  "company": {
+    "id": "example-bakery",
+    "name": "Panadería Ejemplo",
+    "business_type": "food"
+  },
+  "agent": {
+    "enabled": true,
+    "assistant_name": "Ana",
+    "tone": "friendly",
+    "schedule": "always",
+    "human_pause_minutes": 30
+  },
+  "areas": [
+    { "id": "information", "mode": "answers" },
+    { "id": "sales", "mode": "answers" },
+    { "id": "payments", "mode": "answers" },
+    { "id": "deliveries", "mode": "answers" },
+    { "id": "claims", "mode": "hands_off" }
+  ]
+}

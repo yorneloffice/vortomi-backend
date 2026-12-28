@@ -1,8 +1,8 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import type { Database } from '../../db/client.ts'
 import type { HandoffReason } from '../../db/schema/enums.ts'
-import { agentSettings, agentUsage, conversationAssignees, conversations, exchangeRates, messages, tenantSettings, tenants } from '../../db/schema/index.ts'
+import { agentDocuments, agentSettings, agentUsage, conversationAssignees, conversations, exchangeRates, messages, tenantSettings, tenants } from '../../db/schema/index.ts'
 import { humanPauseMs, pausedForPerson } from '../conversations/agent-handoff.ts'
 import type { InboundTrigger } from '../messaging/away-reply.ts'
 import { type BotDelivery, type BotDraft, type BotTarget, botMessageId, findTarget, storeBotText } from '../messaging/bot-delivery.ts'
@@ -10,10 +10,12 @@ import { isOpenAt } from '../messaging/business-hours.ts'
 import { type TenantScope, withTenant } from '../tenancy/tenant-scope.ts'
 import { type PromptFacts, orderLineText, systemPrompt } from './agent-prompt.ts'
 import { historyText, mediaTurn } from './media-turn.ts'
-import { type AgentCatalog, externalCatalog, inventoryCatalog } from './agent-catalog.ts'
-import { type AgentIntent, CATALOG_DOWN_REPLY, type OrderDesk, agentTools, handOffTool } from './agent-tools.ts'
+import { type AgentCatalog, catalogRules, externalCatalog, inventoryCatalog } from './agent-catalog.ts'
+import { type AgentIntent, type OrderDesk, agentTools, handOffTool } from './agent-tools.ts'
 import { dayIn } from '../../shared/time-zone.ts'
 import { OrderService } from '../orders/order-service.ts'
+import { handedOffAreas, sheetsFor } from '../knowledge/company-content.ts'
+import type { Platform } from '../knowledge/platform.ts'
 import type { CatalogSources } from '../catalog-source/catalog-sources.ts'
 import { DeliveryService } from '../delivery/delivery-service.ts'
 import type { OrderQuote } from '../orders/order-quote.ts'
@@ -21,10 +23,11 @@ import { paymentMessage } from '../payment-methods/payment-message.ts'
 import { PaymentMethodService } from '../payment-methods/payment-method-service.ts'
 import type { ChatModel, ChatRequest, ChatTurn } from './chat-model.ts'
 
-/** A message stored later than this (recovered after an outage) gets no automatic answer. */
-const FRESH_MS = 10 * 60_000
-/** How much of the conversation the model reads. */
-const HISTORY = 20
+/** What the agent thinks with: a language model and the platform's knowledge. It cannot answer without both. */
+export interface AgentBrain {
+  model: ChatModel
+  platform: Platform
+}
 
 export interface SalesAgentOptions {
   /** Answers per company and month; past it, conversations go to a person. */
@@ -71,7 +74,7 @@ export class SalesAgent {
   constructor(
     private readonly db: Database,
     private readonly delivery: BotDelivery,
-    private readonly model: ChatModel | null,
+    private readonly brain: AgentBrain | null,
     private readonly options: SalesAgentOptions,
   ) {
     this.now = options.now ?? (() => new Date())
@@ -82,18 +85,20 @@ export class SalesAgent {
    * later) and nothing else replies automatically; if not, the away message may.
    */
   async takes(tenantId: string, trigger: InboundTrigger): Promise<boolean> {
-    if (!this.model) return false
+    if (!this.brain) return false
     const on = await withTenant(this.db, tenantId, (scope) => this.isOn(scope, trigger.timestamp))
     if (!on) return false
-    if (this.now().getTime() - trigger.timestamp.getTime() <= FRESH_MS) this.schedule(tenantId, trigger.conversationId)
+    if (this.now().getTime() - trigger.timestamp.getTime() <= freshMs(this.brain.platform)) this.schedule(tenantId, trigger.conversationId)
     return true
   }
 
   /** Answers the conversation now, if it still should. Never throws: a failure goes to a person. */
   async answer(tenantId: string, conversationId: string): Promise<void> {
+    if (!this.brain) return
+    const { model, platform } = this.brain
     try {
-      const context = await withTenant(this.db, tenantId, (scope) => this.context(scope, conversationId))
-      if (!context || !this.model) return
+      const context = await withTenant(this.db, tenantId, (scope) => this.context(scope, platform, conversationId))
+      if (!context) return
       if (context.media === 'silent') return
       if (context.media) {
         await this.acknowledgeFile(tenantId, conversationId, context, context.media.reply)
@@ -102,14 +107,14 @@ export class SalesAgent {
       // The customer sees "escribiendo…" while the model works (the free tier takes 20-30 s).
       void this.delivery.showTyping(tenantId, context.target, context.waMessageId)
       const intent: AgentIntent = { handoff: null, placed: null }
-      const reply = await this.model.reply(
+      const reply = await model.reply(
         context.followUp
-          ? { system: systemPrompt(context.facts), history: context.history, tools: [handOffTool(intent)] }
-          : await this.sellingRequest(tenantId, conversationId, context, intent),
+          ? { system: systemPrompt(platform, context.facts), history: context.history, tools: [handOffTool(platform.actions.hand_off_to_person, intent, { areasHandedOff: handedOffAreas(platform, context.facts.content).size > 0 })] }
+          : await this.sellingRequest(platform, tenantId, conversationId, context, intent),
       )
       // A just-placed order is answered with one message the server writes: how to pay it.
       // Product questions while the company's system cannot be read: always the same short line.
-      const body = (intent.placed && paymentBody(intent.placed.quote)) || (intent.handoff === 'catalog_unavailable' ? CATALOG_DOWN_REPLY : reply.text)
+      const body = (intent.placed && paymentBody(intent.placed.quote)) || (intent.handoff === 'catalog_unavailable' ? platform.phrases['catalog.cannot_be_read'] : reply.text)
       const draft = await withTenant(this.db, tenantId, async (scope) => {
         await this.count(scope, reply.usage)
         // The customer wrote again while the model was thinking: this answer missed that message, so
@@ -129,9 +134,15 @@ export class SalesAgent {
   }
 
   /** The full agent: the catalog searched beforehand, and orders it may quote and save. */
-  private async sellingRequest(tenantId: string, conversationId: string, context: Context, intent: AgentIntent): Promise<ChatRequest> {
+  private async sellingRequest(platform: Platform, tenantId: string, conversationId: string, context: Context, intent: AgentIntent): Promise<ChatRequest> {
+    const handedOff = handedOffAreas(platform, context.facts.content)
+    const own = { sheets: sheetsFor(platform, context.facts.content), areasHandedOff: handedOff.size > 0 }
+    // A person of the company attends the sales: no catalog and no orders, whatever the model decides.
+    if (handedOff.has('sales')) {
+      return { system: systemPrompt(platform, context.facts), history: context.history, tools: agentTools(platform.actions, intent, { ...own, catalog: null, desk: null }) }
+    }
     // Searching first usually saves the model a second round trip (one call instead of two).
-    const catalog = await this.catalogFor(tenantId, context.facts.bsPerUsd, context.useSystemRate)
+    const catalog = await this.catalogFor(platform, tenantId, context.facts.bsPerUsd, context.useSystemRate)
     const found = await catalog.forPrompt(context.customerText)
     // A confirmed order is saved in its own transaction, once per customer message.
     const desk: OrderDesk | null = context.facts.delivery
@@ -141,14 +152,14 @@ export class SalesAgent {
         }
       : null
     return {
-      system: systemPrompt({
+      system: systemPrompt(platform, {
         ...context.facts,
         bsPerUsd: catalog.bsPerUsd,
         catalog: found.products.length || found.note ? JSON.stringify(found) : undefined,
         catalogUnavailable: found.unavailable === true,
       }),
       history: context.history,
-      tools: agentTools(catalog, intent, desk, found.unavailable === true),
+      tools: agentTools(platform.actions, intent, { ...own, catalog, desk, catalogDown: found.unavailable === true }),
     }
   }
 
@@ -156,12 +167,13 @@ export class SalesAgent {
    * The company's own system when it has one connected, priced at its rate or the company's one
    * («Usar la tasa de mi sistema»); Vortomi's inventory otherwise.
    */
-  private async catalogFor(tenantId: string, companyRate: string | null, useSystemRate: boolean): Promise<AgentCatalog> {
+  private async catalogFor(platform: Platform, tenantId: string, companyRate: string | null, useSystemRate: boolean): Promise<AgentCatalog> {
+    const rules = catalogRules(platform)
     const lookup = (await this.options.catalogs?.lookup(tenantId)) ?? { source: 'inventory' as const }
-    if (lookup.source === 'inventory') return inventoryCatalog(this.db, tenantId, companyRate)
+    if (lookup.source === 'inventory') return inventoryCatalog(rules, this.db, tenantId, companyRate)
     // A system without a rate of its own is priced at the company's, whatever that switch says.
     const ownRate = useSystemRate && (lookup.catalog === null || lookup.catalog.bsPerUsd !== null)
-    return externalCatalog(lookup.catalog, ownRate ? { from: 'system' } : { from: 'company', bsPerUsd: companyRate })
+    return externalCatalog(rules, lookup.catalog, ownRate ? { from: 'system' } : { from: 'company', bsPerUsd: companyRate })
   }
 
   /**
@@ -169,8 +181,8 @@ export class SalesAgent {
    * answered now. The waiting time before answering lives in memory, so a restart would lose them.
    */
   async resumePending(): Promise<number> {
-    if (!this.model) return 0
-    const since = new Date(this.now().getTime() - FRESH_MS)
+    if (!this.brain) return 0
+    const since = new Date(this.now().getTime() - freshMs(this.brain.platform))
     const result = await this.db.execute(sql`
       select distinct m.tenant_id, m.conversation_id
       from ${messages} m
@@ -261,7 +273,7 @@ export class SalesAgent {
     return row.schedule === 'always' || !isOpenAt(row.hours ?? [], at, row.timezone)
   }
 
-  private async context(scope: TenantScope, conversationId: string): Promise<Context | null> {
+  private async context(scope: TenantScope, platform: Platform, conversationId: string): Promise<Context | null> {
     const { tx, tenantId } = scope
     const [conversation] = await tx
       .select({ handoffReason: conversations.handoffReason, handoffAt: conversations.handoffAt, status: conversations.status, agentPausedUntil: conversations.agentPausedUntil })
@@ -287,7 +299,7 @@ export class SalesAgent {
       .from(messages)
       .where(and(eq(messages.tenantId, tenantId), eq(messages.conversationId, conversationId)))
       .orderBy(desc(messages.id))
-      .limit(HISTORY)
+      .limit(platform.settings.conversation.history_messages)
     const last = recent[0]
     // Only a customer message waiting for an answer; and never over a person who just wrote.
     if (!last || last.direction !== 'in' || !last.waMessageId) return null
@@ -306,12 +318,17 @@ export class SalesAgent {
     }
 
     const [company] = await tx
-      .select({ name: tenants.name, timezone: tenants.timezone, hours: tenantSettings.businessHours, useSystemRate: tenantSettings.useSystemRate, assistantName: agentSettings.assistantName, tone: agentSettings.tone, businessInfo: agentSettings.businessInfo })
+      .select({ name: tenants.name, timezone: tenants.timezone, hours: tenantSettings.businessHours, useSystemRate: tenantSettings.useSystemRate, assistantName: agentSettings.assistantName, tone: agentSettings.tone, businessType: tenants.businessType, facts: agentSettings.facts, areaModes: agentSettings.areaModes, ruleChoices: agentSettings.ruleChoices })
       .from(tenants)
       .innerJoin(agentSettings, eq(agentSettings.tenantId, tenants.id))
       .leftJoin(tenantSettings, eq(tenantSettings.tenantId, tenants.id))
       .where(eq(tenants.id, tenantId))
     if (!company) return null
+    const documents = await tx
+      .select({ area: agentDocuments.area, title: agentDocuments.title, summary: agentDocuments.summary, body: agentDocuments.body })
+      .from(agentDocuments)
+      .where(and(eq(agentDocuments.tenantId, tenantId), eq(agentDocuments.active, true)))
+      .orderBy(asc(agentDocuments.createdAt), asc(agentDocuments.id))
     const [rate] = await tx
       .select({ rate: exchangeRates.rate })
       .from(exchangeRates)
@@ -327,7 +344,7 @@ export class SalesAgent {
         companyName: company.name,
         assistantName: company.assistantName,
         tone: company.tone,
-        businessInfo: company.businessInfo,
+        content: { businessType: company.businessType, facts: company.facts, areaModes: company.areaModes, ruleChoices: company.ruleChoices, documents },
         hours,
         openNow: isOpenAt(hours, this.now(), company.timezone),
         bsPerUsd: rate ? Number(rate.rate).toFixed(2) : null,
@@ -348,7 +365,7 @@ export class SalesAgent {
       waMessageId: last.waMessageId,
       useSystemRate: company.useSystemRate ?? true,
       followUp,
-      media: mediaTurn(firstAnswered < 0 ? recent : recent.slice(0, firstAnswered), isOpenAt(hours, this.now(), company.timezone)),
+      media: mediaTurn(platform.phrases, firstAnswered < 0 ? recent : recent.slice(0, firstAnswered), isOpenAt(hours, this.now(), company.timezone)),
     }
   }
 
@@ -395,6 +412,9 @@ export class SalesAgent {
       })
   }
 }
+
+/** A message stored later than this (recovered after an outage) gets no automatic answer. */
+const freshMs = ({ settings }: Platform) => settings.conversation.ignore_messages_older_than_minutes * 60_000
 
 /** The payment message of a placed order; null when it has no method (the model's own words go). */
 function paymentBody(quote: OrderQuote): string | null {

@@ -1,0 +1,9 @@
+{
+  "actions": [
+    { "name": "search_products", "active": true },
+    { "name": "read_document", "active": true },
+    { "name": "quote_order", "active": false },
+    { "name": "place_order", "active": false },
+    { "name": "hand_off_to_person", "active": true }
+  ]
+}

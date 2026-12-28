@@ -7,6 +7,7 @@ import { buildTestApp } from '../helpers/app.ts'
 import { bearer, seedMembership, seedUser } from '../helpers/auth.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
+import { platform } from '../helpers/platform.ts'
 
 let t: TestDatabase
 let app: FastifyInstance
@@ -93,12 +94,12 @@ describe('payment methods', () => {
 
 describe('what the agent offers', () => {
   it('only names and currencies, never the data', () => {
-    expect(paymentText(undefined)).toContain('a person tells the customer how to pay')
-    const text = paymentText([{ id: 'x', type: 'pago_movil', name: 'Pago móvil', currency: 'VES', fields: [{ kind: 'phone', label: 'Teléfono', value: '0414-1234567', copyable: true }], instructions: '', referenceRule: 'required', receiptRule: 'required', isActive: true, sortOrder: 0 }])
+    expect(paymentText(platform.live.payment_methods, undefined)).toContain('a person tells the customer how to pay')
+    const text = paymentText(platform.live.payment_methods, [{ id: 'x', type: 'pago_movil', name: 'Pago móvil', currency: 'VES', fields: [{ kind: 'phone', label: 'Teléfono', value: '0414-1234567', copyable: true }], instructions: '', referenceRule: 'required', receiptRule: 'required', isActive: true, sortOrder: 0 }])
     expect(text).toContain('Pago móvil (in bolívares)')
     expect(text).not.toContain('0414')
     const zelle = { id: 'z', type: 'zelle' as const, name: 'Zelle', currency: 'USD' as const, fields: [], instructions: '', referenceRule: 'required' as const, receiptRule: 'required' as const, isActive: true, sortOrder: 1 }
     expect(text).toContain('accepts only')
-    expect(paymentText([{ ...zelle, name: 'Pago móvil', type: 'pago_movil', currency: 'VES' }, zelle])).toContain('offer only these')
+    expect(paymentText(platform.live.payment_methods, [{ ...zelle, name: 'Pago móvil', type: 'pago_movil', currency: 'VES' }, zelle])).toContain('offer only these')
   })
 })

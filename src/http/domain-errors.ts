@@ -1,3 +1,5 @@
+import { AgentDocumentLimitError, AgentDocumentNotFoundError } from '../modules/agent/agent-document-service.ts'
+import { AgentUnavailableError } from '../modules/agent/agent.routes.ts'
 import { CompanyUnavailableError, CompanyUnpaidError, NotAMemberError } from '../modules/access/member-scope.ts'
 import { CatalogConnectionError } from '../modules/catalog-source/catalog-connection-service.ts'
 import { CatalogSourceError } from '../modules/catalog-source/catalog-read.ts'
@@ -128,6 +130,9 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
   [TagNotFoundError, 404, 'tag_not_found'],
   [QuickReplyNotFoundError, 404, 'quick_reply_not_found'],
   [StageNotFoundError, 404, 'stage_not_found'],
+  [AgentDocumentNotFoundError, 404, 'agent_document_not_found'],
+  [AgentDocumentLimitError, 409, 'agent_document_limit'],
+  [AgentUnavailableError, 409, 'agent_unavailable'],
   [AssigneeCannotAttendError, 422, 'assignee_cannot_attend'],
   [OrderNotFoundError, 404, 'order_not_found'],
   [PaymentReferenceRequiredError, 409, 'payment_reference_required'],
@@ -159,6 +164,7 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
 const CONSTRAINT_CONFLICTS: Record<string, string> = {
   tags_tenant_name_key: 'tag_name_taken',
   quick_replies_tenant_shortcut_key: 'shortcut_taken',
+  agent_documents_tenant_template_key: 'agent_document_exists',
   pipeline_stages_tenant_name_key: 'stage_name_taken',
   contacts_stage_fk: 'stage_in_use',
   contacts_tenant_channel_wa_id_key: 'contact_exists',

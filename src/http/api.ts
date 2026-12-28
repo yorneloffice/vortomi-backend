@@ -58,8 +58,7 @@ import { realtimeRoutes } from '../modules/realtime/realtime.routes.ts'
 import { ReportService } from '../modules/reports/report-service.ts'
 import { reportsRoutes } from '../modules/reports/reports.routes.ts'
 import type { TemplateRegistry, WabaDirectory, WhatsAppSender } from '../modules/whatsapp/cloud-api.client.ts'
-import { AgentSettingsService } from '../modules/agent/agent-settings-service.ts'
-import { agentRoutes } from '../modules/agent/agent.routes.ts'
+import { type AgentAvailability, agentRoutes } from '../modules/agent/agent.routes.ts'
 import { DeliveryService } from '../modules/delivery/delivery-service.ts'
 import { deliveryRoutes } from '../modules/delivery/delivery.routes.ts'
 import { BotDelivery } from '../modules/messaging/bot-delivery.ts'
@@ -102,7 +101,7 @@ export interface ApiOptions {
   bcv: Pick<BcvRateService, 'refresh'>
   catalogs?: Pick<CatalogSources, 'systemRate'>
   catalogConnections?: CatalogConnectionService
-  agent: { modelReady: boolean; monthlyCap: number }
+  agent: AgentAvailability
   signup?: { exchange: BusinessTokenExchange; launch: SignupLaunch }
   authenticatorFactors?: AuthenticatorFactors
   staffAccounts?: StaffAccounts
@@ -188,7 +187,7 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
   })
   await app.register(channelRemovalRoutes, { prefix: COMPANY, db, removal: channelRemoval })
   await app.register(invitationRoutes, { invitations })
-  await app.register(agentRoutes, { prefix: COMPANY, db, settings: new AgentSettingsService(agent.modelReady, agent.monthlyCap) })
+  await app.register(agentRoutes, { prefix: COMPANY, db, agent })
   await app.register(deliveryRoutes, { prefix: COMPANY, db, delivery: new DeliveryService() })
   await app.register(paymentMethodRoutes, { prefix: COMPANY, db, methods: new PaymentMethodService() })
   // Vortomi's active plans, for the company's Suscripción → Planes (its admins only).

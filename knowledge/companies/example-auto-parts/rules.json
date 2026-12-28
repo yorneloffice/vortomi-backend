@@ -1,0 +1,5 @@
+{
+  "rules": [
+    { "id": "own_name", "choice": "always" }
+  ]
+}

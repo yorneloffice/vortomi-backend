@@ -234,7 +234,8 @@ interface SetupRow {
 function setupColumns(tenant: SQL): SQL {
   return sql`
     exists (select 1 from channel_accounts ch where ch.tenant_id = ${tenant} and ch.status = 'connected') as "connected",
-    coalesce((select length(trim(s.business_info)) > 0 from agent_settings s where s.tenant_id = ${tenant}), false) as "businessInfo",
+    (exists (select 1 from agent_documents d where d.tenant_id = ${tenant} and d.active)
+      or exists (select 1 from agent_settings s, jsonb_each_text(s.facts) f where s.tenant_id = ${tenant} and f.value <> '')) as "businessInfo",
     (select count(*) from products p where p.tenant_id = ${tenant} and p.active)::int as "products",
     (select count(*) from payment_methods pm where pm.tenant_id = ${tenant} and pm.is_active)::int as "paymentMethods",
     (select count(*) from message_templates mt where mt.tenant_id = ${tenant} and mt.status = 'approved')::int as "templates",

@@ -12,6 +12,7 @@ import { CatalogSourceError } from '../../src/modules/catalog-source/catalog-rea
 import { readLaCampinaCatalog } from '../../src/modules/catalog-source/lacampina-client.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
+import { testCatalogRules } from '../helpers/platform.ts'
 
 const KEY = 'lcp_test_key_that_must_never_leak_0123456789abcd'
 const BASE = 'https://example.test/api/v1'
@@ -115,7 +116,7 @@ describe('the catalog in memory', () => {
 describe('what the agent sees', () => {
   it('a small catalog goes whole into the prompt; a number finds its size and nothing else', async () => {
     const catalog = (await new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }).get('t', () => readLaCampinaCatalog(BASE, KEY, fakeApi().fetchFn)))!
-    const view = externalCatalog(catalog)
+    const view = externalCatalog(testCatalogRules, catalog)
     expect(view.bsPerUsd).toBe('888.12')
     expect((await view.forPrompt('hola')).products).toHaveLength(4)
     const found = await view.search('recarga de 19 litros')
@@ -126,18 +127,18 @@ describe('what the agent sees', () => {
 
   it('without «Usar la tasa de mi sistema», every Bs price comes from the dollar one at the company rate', async () => {
     const catalog = (await new CatalogCache({ ttlMs: 90_000, staleMaxMs: 600_000, minRemaining: 10 }).get('t', () => readLaCampinaCatalog(BASE, KEY, fakeApi().fetchFn)))!
-    const own = externalCatalog(catalog, { from: 'company', bsPerUsd: '900.00' })
+    const own = externalCatalog(testCatalogRules, catalog, { from: 'company', bsPerUsd: '900.00' })
     expect(own.bsPerUsd).toBe('900.00')
     expect((await own.search('19')).products).toEqual([{ name: 'Recarga 19L', type: 'refill (filling the customer container)', priceUsd: '0.90', priceBs: '810.00', availability: 'can be ordered today' }])
-    const noRate = externalCatalog(catalog, { from: 'company', bsPerUsd: null })
+    const noRate = externalCatalog(testCatalogRules, catalog, { from: 'company', bsPerUsd: null })
     expect(noRate.bsPerUsd).toBeNull()
     expect((await noRate.search('19')).products).toEqual([expect.objectContaining({ priceUsd: '0.90', priceBs: undefined })])
   })
 
   it('an unreadable catalog tells the agent not to give prices', async () => {
     // Nothing is pushed before asking (a greeting stays a greeting); the search tool says it plainly.
-    expect(await externalCatalog(null).forPrompt('hola')).toEqual({ products: [], unavailable: true })
-    expect((await externalCatalog(null).search('precio')).note).toContain('Do not give prices')
+    expect(await externalCatalog(testCatalogRules, null).forPrompt('hola')).toEqual({ products: [], unavailable: true })
+    expect((await externalCatalog(testCatalogRules, null).search('precio')).note).toContain('Do not give prices')
   })
 })
 

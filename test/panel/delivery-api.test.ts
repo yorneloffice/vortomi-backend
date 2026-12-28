@@ -7,6 +7,7 @@ import { buildTestApp } from '../helpers/app.ts'
 import { bearer, seedMembership, seedUser } from '../helpers/auth.ts'
 import { createTestDatabase, type TestDatabase } from '../helpers/test-db.ts'
 import { type SeededTenant, seedTwoTenants } from '../helpers/tenants.ts'
+import { platform } from '../helpers/platform.ts'
 
 let t: TestDatabase
 let app: FastifyInstance
@@ -63,20 +64,20 @@ describe('delivery settings', () => {
 describe('what the agent says about delivery', () => {
   const base = { configured: true, enabled: true, mode: 'zones' as const, flatPriceCents: 0, charge: 'per_order' as const, zones: [] }
   it('nothing set: a person confirms; off: pickup only', () => {
-    expect(deliveryText(undefined, null)).toContain('a person confirms')
-    expect(deliveryText({ ...base, enabled: false }, null)).toContain('does not deliver')
+    expect(deliveryText(platform.live.delivery, undefined, null)).toContain('a person confirms')
+    expect(deliveryText(platform.live.delivery, { ...base, enabled: false }, null)).toContain('does not deliver')
   })
 
   it('one price, or a price per zone, in dollars and bolívares', () => {
-    expect(deliveryText({ ...base, mode: 'flat', flatPriceCents: 150 }, '888.12')).toContain('$1.50 (1332.18 Bs) to any address')
-    const zones = deliveryText({ ...base, zones: [{ name: 'Centro', priceCents: 100 }] }, '888.12')
+    expect(deliveryText(platform.live.delivery, { ...base, mode: 'flat', flatPriceCents: 150 }, '888.12')).toContain('$1.50 (1332.18 Bs) to any address')
+    const zones = deliveryText(platform.live.delivery, { ...base, zones: [{ name: 'Centro', priceCents: 100 }] }, '888.12')
     expect(zones).toContain('Centro $1.00 (888.12 Bs)')
     expect(zones).toContain('Zones not listed')
     expect(zones).toContain('once per order')
   })
 
   it('per piece: the agent knows the price repeats for every piece', () => {
-    expect(deliveryText({ ...base, charge: 'per_piece', zones: [{ name: 'Centro', priceCents: 60 }] }, null)).toContain('charged per piece ordered')
-    expect(deliveryText({ ...base, mode: 'flat', flatPriceCents: 60, charge: 'per_piece' }, null)).toContain('$0.60 per piece to any address')
+    expect(deliveryText(platform.live.delivery, { ...base, charge: 'per_piece', zones: [{ name: 'Centro', priceCents: 60 }] }, null)).toContain('charged per piece ordered')
+    expect(deliveryText(platform.live.delivery, { ...base, mode: 'flat', flatPriceCents: 60, charge: 'per_piece' }, null)).toContain('$0.60 per piece to any address')
   })
 })

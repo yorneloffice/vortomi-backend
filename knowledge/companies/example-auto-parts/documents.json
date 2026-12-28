@@ -1,0 +1,22 @@
+{
+  "documents": [
+    {
+      "id": "finding-a-part",
+      "area": "sales",
+      "active": true,
+      "title": "Cómo buscamos un repuesto",
+      "summary": "Qué datos del vehículo hacen falta para buscar un repuesto y si son originales o genéricos.",
+      "updated": "2026-12-28",
+      "text": "Para buscar un repuesto necesitamos la marca, el modelo, el año y el motor del vehículo. Vendemos repuestos originales y genéricos."
+    },
+    {
+      "id": "warranty",
+      "area": "information",
+      "active": true,
+      "title": "Garantía",
+      "summary": "Si el negocio da garantía y por cuánto tiempo.",
+      "updated": "2026-12-28",
+      "text": "Damos 3 meses de garantía."
+    }
+  ]
+}

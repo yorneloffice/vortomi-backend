@@ -4,16 +4,33 @@ import { productCategories, productVariants, products } from '../../db/schema/in
 import { likePattern } from '../../shared/pagination.ts'
 import type { CachedCatalog, ExternalProduct } from '../catalog-source/external-catalog.ts'
 import { type SaleRule, UNIT_RULE, takesDecimals } from '../inventory/sale-quantity.ts'
+import type { Platform } from '../knowledge/platform.ts'
+import type { Actions } from '../knowledge/platform.schema.ts'
 import { withTenant } from '../tenancy/tenant-scope.ts'
 import { unitText } from './agent-prompt.ts'
 
-const MAX_PRODUCTS = 6
-const MAX_VARIANTS = 12
-/** Words shorter than this ("de", "la") would match half the catalog. */
-const MIN_WORD = 3
-/** A catalog this small (Vortomi's inventory or a company's own) goes whole into the prompt, and asking for
- * «la lista» gives at most this many (decided 17 Nov 2026: 50). */
-const WHOLE_CATALOG = 50
+/**
+ * How much of a catalog the model gets and what it is told about it: the platform's (settings.json
+ * and the results of search_products in actions.json). A catalog up to `wholeUpTo` products
+ * (Vortomi's inventory or a company's own) goes whole into the prompt, and asking for «la lista»
+ * gives at most that many (decided 17 Nov 2026: 50).
+ */
+export interface CatalogRules {
+  wholeUpTo: number
+  maxProducts: number
+  maxVariants: number
+  /** Words shorter than this ("de", "la") would match half the catalog. */
+  minWord: number
+  says: Actions['search_products']['results']
+}
+
+export const catalogRules = ({ settings: { catalog }, actions }: Platform): CatalogRules => ({
+  wholeUpTo: catalog.whole_catalog_up_to_products,
+  maxProducts: catalog.max_products_per_search,
+  maxVariants: catalog.max_variants_per_product,
+  minWord: catalog.min_word_length,
+  says: actions.search_products.results,
+})
 
 /** Products as the model reads them, plus a note when it must know something about them. */
 export interface CatalogAnswer {
@@ -44,20 +61,19 @@ export interface CatalogItem {
   rule: SaleRule
 }
 
-const NOTHING = 'Nothing in the catalog matches. Do not offer anything else as if it existed.'
 /** translate() pairs: each accented letter and its plain one, same position (ñ reads as n, as fold() does). */
 const ACCENTED = 'áéíóúüàèìòùâêîôûñ'
 const PLAIN = 'aeiouuaeiouaeioun'
 const money = (cents: number) => (cents / 100).toFixed(2)
 
 /** Vortomi's inventory of the company, with prices in Bs at the company's rate. */
-export function inventoryCatalog(db: Database, tenantId: string, bsPerUsd: string | null): AgentCatalog {
+export function inventoryCatalog(rules: CatalogRules, db: Database, tenantId: string, bsPerUsd: string | null): AgentCatalog {
   const rate = bsPerUsd ? Number(bsPerUsd) : null
   return {
     bsPerUsd,
     // A small catalog goes whole before the model; a big one, only what the customer's words name.
-    forPrompt: (customerText) => searchInventory(db, tenantId, customerText, rate, 'prompt'),
-    search: (query) => searchInventory(db, tenantId, query, rate),
+    forPrompt: (customerText) => searchInventory(rules, db, tenantId, customerText, rate, 'prompt'),
+    search: (query) => searchInventory(rules, db, tenantId, query, rate),
     resolve: (name) => resolveInventory(db, tenantId, name),
   }
 }
@@ -72,7 +88,7 @@ export type ExternalRate = { from: 'system' } | { from: 'company'; bsPerUsd: str
  * The company's own system, as last read (catalog-source). Null catalog: it cannot be read and
  * nothing recent is kept.
  */
-export function externalCatalog(read: CachedCatalog | null, rate: ExternalRate = { from: 'system' }): AgentCatalog {
+export function externalCatalog(rules: CatalogRules, read: CachedCatalog | null, rate: ExternalRate = { from: 'system' }): AgentCatalog {
   const catalog = read && inDollars(read, rate)
   if (!catalog) {
     // Before asking, nothing is searched: the prompt says when to mention it (only if they ask about
@@ -80,7 +96,7 @@ export function externalCatalog(read: CachedCatalog | null, rate: ExternalRate =
     const searched: CatalogAnswer = {
       products: [],
       unavailable: true,
-      note: 'The product list cannot be read right now. Do not give prices or availability: tell the customer you cannot check it at this moment and offer to pass the chat to a person.',
+      note: rules.says.cannot_be_read,
     }
     return {
       bsPerUsd: null,
@@ -90,8 +106,8 @@ export function externalCatalog(read: CachedCatalog | null, rate: ExternalRate =
     }
   }
   const notes = [
-    ...(catalog.stale ? ['These prices are a few minutes old: say they may have changed slightly.'] : []),
-    ...(catalog.partial ? ['This list may be incomplete: if they ask for something that is not here, do not say it does not exist, say a person will confirm it.'] : []),
+    ...(catalog.stale ? [rules.says.a_few_minutes_old] : []),
+    ...(catalog.partial ? [rules.says.may_be_incomplete] : []),
   ]
   const note = notes.join(' ') || undefined
   const bsPerUsd = rate.from === 'system' ? (catalog.bsPerUsd?.toFixed(2) ?? null) : rate.bsPerUsd
@@ -101,11 +117,11 @@ export function externalCatalog(read: CachedCatalog | null, rate: ExternalRate =
     return companyRate ? money(Math.round(Math.round(p.priceUsd * 100) * companyRate)) : undefined
   }
   const answer = (list: PricedProduct[]): CatalogAnswer =>
-    list.length ? { products: list.map((p) => describe(p, priceBs(p))), ...(note ? { note } : {}) } : { products: [], note: catalog.partial ? note! : NOTHING }
+    list.length ? { products: list.map((p) => describe(p, priceBs(p))), ...(note ? { note } : {}) } : { products: [], note: catalog.partial ? note! : rules.says.nothing_found }
   return {
     bsPerUsd,
-    forPrompt: (customerText) => Promise.resolve(answer(catalog.products.length <= WHOLE_CATALOG ? catalog.products : matching(catalog.products, customerText))),
-    search: (query) => Promise.resolve(answer(matching(catalog.products, query))),
+    forPrompt: (customerText) => Promise.resolve(answer(catalog.products.length <= rules.wholeUpTo ? catalog.products : matching(rules, catalog.products, customerText))),
+    search: (query) => Promise.resolve(answer(matching(rules, catalog.products, query))),
     resolve: (name) => {
       const p = catalog.products.find((x) => fold(x.name).trim() === fold(name).trim())
       // A company's own system says nothing about units: its products count whole.
@@ -170,12 +186,12 @@ const stem = (word: string) => (word.length >= 5 && word.endsWith('es') ? word.s
  * What the customer wrote, as terms to look for in the catalog: no accents, signs or filler words,
  * plurals as their stem, numbers whole. «¿Tienen golfeados?» → ["golfeado"].
  */
-export function searchTerms(text: string): string[] {
+export function searchTerms(text: string, minWord: number): string[] {
   const terms = fold(text)
     .split(/[^a-z0-9]+/)
-    .filter((w) => isNumber(w) || (w.length >= MIN_WORD && !FILLER.has(w)))
+    .filter((w) => isNumber(w) || (w.length >= minWord && !FILLER.has(w)))
     .map((w) => (isNumber(w) ? w : stem(w)))
-    .filter((w) => isNumber(w) || w.length >= MIN_WORD)
+    .filter((w) => isNumber(w) || w.length >= minWord)
   return [...new Set(terms)].slice(0, 6)
 }
 
@@ -183,16 +199,16 @@ export function searchTerms(text: string): string[] {
  * Products whose name has any of the terms; a number ("19") matches as a whole ("19L", not "119").
  * Asking for the list («dame la lista») names no product: the first ones are given.
  */
-function matching<P extends ExternalProduct>(list: P[], query: string): P[] {
-  const terms = searchTerms(query)
+function matching<P extends ExternalProduct>(rules: CatalogRules, list: P[], query: string): P[] {
+  const terms = searchTerms(query, rules.minWord)
   const words = terms.filter((w) => !LISTING.has(w))
-  if (!words.length) return terms.length ? list.slice(0, WHOLE_CATALOG) : []
+  if (!words.length) return terms.length ? list.slice(0, rules.wholeUpTo) : []
   return list
     .filter((p) => {
       const name = fold(p.name)
       return words.some((w) => (isNumber(w) ? new RegExp(`(^|\\D)${w}(\\D|$)`).test(name) : name.includes(w)))
     })
-    .slice(0, MAX_PRODUCTS * 2)
+    .slice(0, rules.maxProducts * 2)
 }
 
 /**
@@ -202,23 +218,23 @@ function matching<P extends ExternalProduct>(list: P[], query: string): P[] {
  * what the words name, or the first ones when they ask for the list. Opens its own tenant-scoped
  * transaction, so no transaction stays open while the model thinks.
  */
-export async function searchInventory(db: Database, tenantId: string, query: string, rate: number | null, use: 'prompt' | 'tool' = 'tool'): Promise<CatalogAnswer> {
-  const terms = searchTerms(query)
+export async function searchInventory(rules: CatalogRules, db: Database, tenantId: string, query: string, rate: number | null, use: 'prompt' | 'tool' = 'tool'): Promise<CatalogAnswer> {
+  const terms = searchTerms(query, rules.minWord)
   const named = terms.filter((w) => !LISTING.has(w))
   const asksForList = terms.length > named.length
   return withTenant(db, tenantId, async ({ tx }) => {
     if (use === 'prompt' || (asksForList && !named.length)) {
-      const all = await activeProducts(tx, tenantId, undefined, WHOLE_CATALOG + 1)
+      const all = await activeProducts(tx, tenantId, undefined, rules.wholeUpTo + 1)
       // Small: all of it. Big: only when they ask for the list, its first ones; otherwise what they name.
-      if (all.length <= WHOLE_CATALOG || (asksForList && !named.length)) return describeInventory(tx, tenantId, all.slice(0, WHOLE_CATALOG), rate)
+      if (all.length <= rules.wholeUpTo || (asksForList && !named.length)) return describeInventory(rules, tx, tenantId, all.slice(0, rules.wholeUpTo), rate)
     }
-    if (!named.length) return use === 'prompt' ? { products: [] } : { products: [], note: 'Ask the customer which product they mean.' }
+    if (!named.length) return use === 'prompt' ? { products: [] } : { products: [], note: rules.says.no_product_named }
     // Without accents on both sides: «cafe» finds «Café con leche».
     const plain = (column: AnyColumn) => sql`translate(lower(${column}), ${ACCENTED}, ${PLAIN})`
     const matches = named.flatMap((w) =>
       [products.name, products.description, productCategories.name].map((column) => sql`${plain(column)} like ${likePattern(w)}`),
     )
-    return describeInventory(tx, tenantId, await activeProducts(tx, tenantId, or(...matches), MAX_PRODUCTS), rate)
+    return describeInventory(rules, tx, tenantId, await activeProducts(tx, tenantId, or(...matches), rules.maxProducts), rate)
   })
 }
 
@@ -236,8 +252,8 @@ function activeProducts(tx: Tx, tenantId: string, filter: SQL | undefined, limit
 }
 
 /** Products as the model reads them: versions with price in $ and Bs, and what can be promised. */
-async function describeInventory(tx: Tx, tenantId: string, found: Awaited<ReturnType<typeof activeProducts>>, rate: number | null): Promise<CatalogAnswer> {
-  if (!found.length) return { products: [], note: NOTHING }
+async function describeInventory(rules: CatalogRules, tx: Tx, tenantId: string, found: Awaited<ReturnType<typeof activeProducts>>, rate: number | null): Promise<CatalogAnswer> {
+  if (!found.length) return { products: [], note: rules.says.nothing_found }
   const variants = await tx
     .select({ productId: productVariants.productId, name: productVariants.name, priceCents: productVariants.priceCents, onHand: productVariants.onHand, reserved: productVariants.reserved, available: productVariants.available })
     .from(productVariants)
@@ -252,7 +268,7 @@ async function describeInventory(tx: Tx, tenantId: string, found: Awaited<Return
       orderable: orderableText(product),
       versions: variants
         .filter((v) => v.productId === product.id)
-        .slice(0, MAX_VARIANTS)
+        .slice(0, rules.maxVariants)
         .map((v) => {
           const left = Math.max(0, v.onHand - v.reserved)
           let availability: string

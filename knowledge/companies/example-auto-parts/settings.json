@@ -1,0 +1,21 @@
+{
+  "company": {
+    "id": "example-auto-parts",
+    "name": "Repuestos Ejemplo",
+    "business_type": "auto_parts"
+  },
+  "agent": {
+    "enabled": true,
+    "assistant_name": "Carlos",
+    "tone": "formal",
+    "schedule": "after_hours",
+    "human_pause_minutes": 60
+  },
+  "areas": [
+    { "id": "information", "mode": "answers" },
+    { "id": "sales", "mode": "answers" },
+    { "id": "payments", "mode": "hands_off" },
+    { "id": "deliveries", "mode": "answers" },
+    { "id": "claims", "mode": "hands_off" }
+  ]
+}

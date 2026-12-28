@@ -1,0 +1,63 @@
+{
+  "documents": [
+    {
+      "id": "about-us",
+      "area": "information",
+      "title": "Sobre el negocio",
+      "summary": "Qué hace el negocio.",
+      "questions": [
+        {
+          "id": "about",
+          "kind": "text",
+          "label": "¿Qué hace tu negocio?",
+          "placeholder": "Ej.: vendemos plantas y materos",
+          "max_length": 200,
+          "text": "{value}"
+        }
+      ]
+    },
+    {
+      "id": "warranty",
+      "area": "information",
+      "title": "Garantía",
+      "summary": "Si el negocio da garantía y por cuánto tiempo.",
+      "questions": [
+        {
+          "id": "warranty",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Das garantía?",
+          "options": [
+            { "value": "1_month", "label": "Sí, 1 mes", "text": "Damos 1 mes de garantía" },
+            { "value": "3_months", "label": "Sí, 3 meses", "text": "Damos 3 meses de garantía" },
+            { "value": "6_months", "label": "Sí, 6 meses", "text": "Damos 6 meses de garantía" },
+            { "value": "1_year", "label": "Sí, 1 año", "text": "Damos 1 año de garantía" },
+            { "value": "depends", "label": "Depende del producto", "text": "La garantía depende del producto y la confirma una persona de la empresa" },
+            { "value": "none", "label": "No", "text": "No damos garantía" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "exchanges",
+      "area": "information",
+      "title": "Cambios",
+      "summary": "Si el negocio acepta cambios y hasta cuántos días después de la compra.",
+      "questions": [
+        {
+          "id": "exchanges",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Aceptas cambios?",
+          "options": [
+            { "value": "3_days", "label": "Sí, hasta 3 días después", "text": "Aceptamos cambios hasta 3 días después de la compra" },
+            { "value": "7_days", "label": "Sí, hasta 7 días después", "text": "Aceptamos cambios hasta 7 días después de la compra" },
+            { "value": "15_days", "label": "Sí, hasta 15 días después", "text": "Aceptamos cambios hasta 15 días después de la compra" },
+            { "value": "30_days", "label": "Sí, hasta 30 días después", "text": "Aceptamos cambios hasta 30 días después de la compra" },
+            { "value": "none", "label": "No", "text": "No aceptamos cambios" }
+          ]
+        }
+      ]
+    }
+  ]
+}

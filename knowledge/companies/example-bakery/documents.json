@@ -1,0 +1,22 @@
+{
+  "documents": [
+    {
+      "id": "custom-orders",
+      "area": "sales",
+      "active": true,
+      "title": "Encargos y pedidos personalizados",
+      "summary": "Si se trabaja por encargo, con cuánta anticipación, el abono y qué se puede personalizar.",
+      "updated": "2026-12-28",
+      "text": "Tenemos productos listos y también trabajamos por encargo, con 2 días de anticipación y con un abono del 50 % que coordina una persona de la empresa. Hacemos pedidos personalizados en sabores y decoración."
+    },
+    {
+      "id": "allergens",
+      "area": "information",
+      "active": true,
+      "title": "Alérgenos",
+      "summary": "Qué alérgenos pueden contener los productos.",
+      "updated": "2026-12-28",
+      "text": "Nuestros productos pueden contener gluten, leche, huevo o frutos secos."
+    }
+  ]
+}

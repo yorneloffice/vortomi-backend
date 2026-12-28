@@ -1,0 +1,81 @@
+{
+  "code": "food",
+  "common_documents": [],
+  "documents": [
+    {
+      "id": "custom-orders",
+      "area": "sales",
+      "title": "Encargos y pedidos personalizados",
+      "summary": "Si se trabaja por encargo, con cuánta anticipación, el abono y qué se puede personalizar.",
+      "questions": [
+        {
+          "id": "to_order",
+          "kind": "choice",
+          "show": "list",
+          "label": "¿Trabajas por encargo?",
+          "options": [
+            { "value": "only", "label": "Sí, solo por encargo", "text": "Trabajamos solo por encargo" },
+            { "value": "both", "label": "Por encargo y también hay listo", "text": "Tenemos productos listos y también trabajamos por encargo" },
+            { "value": "ready", "label": "No, todo está listo para llevar", "text": "Todo lo que vendemos está listo para llevar" }
+          ]
+        },
+        {
+          "id": "lead_time",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Con cuánta anticipación?",
+          "detail_of": { "question": "to_order", "values": ["only", "both"] },
+          "options": [
+            { "value": "1_day", "label": "1 día", "text": "con 1 día de anticipación" },
+            { "value": "2_days", "label": "2 días", "text": "con 2 días de anticipación" },
+            { "value": "3_days", "label": "3 días", "text": "con 3 días de anticipación" },
+            { "value": "5_days", "label": "5 días", "text": "con 5 días de anticipación" },
+            { "value": "1_week", "label": "1 semana", "text": "con 1 semana de anticipación" }
+          ]
+        },
+        {
+          "id": "deposit",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Pides un abono?",
+          "hint": "El agente se lo dice al cliente, pero los pedidos de Vortomi se cobran por el total: el abono lo coordinas tú.",
+          "detail_of": { "question": "to_order", "values": ["only", "both"] },
+          "options": [
+            { "value": "30", "label": "Sí, el 30 %", "text": "con un abono del 30 % que coordina una persona de la empresa" },
+            { "value": "50", "label": "Sí, el 50 %", "text": "con un abono del 50 % que coordina una persona de la empresa" },
+            { "value": "none", "label": "No", "text": "sin abono" }
+          ]
+        },
+        {
+          "id": "custom",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Haces pedidos personalizados?",
+          "options": [
+            { "value": "flavours", "label": "Sí, sabores", "text": "Hacemos pedidos personalizados en sabores" },
+            { "value": "flavours_and_design", "label": "Sí, sabores y decoración", "text": "Hacemos pedidos personalizados en sabores y decoración" },
+            { "value": "none", "label": "No", "text": "No hacemos pedidos personalizados" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "allergens",
+      "area": "information",
+      "title": "Alérgenos",
+      "summary": "Qué alérgenos pueden contener los productos.",
+      "questions": [
+        {
+          "id": "allergens",
+          "kind": "choice",
+          "show": "menu",
+          "label": "¿Tus productos tienen alérgenos?",
+          "options": [
+            { "value": "common", "label": "Sí: gluten, leche, huevo o frutos secos", "text": "Nuestros productos pueden contener gluten, leche, huevo o frutos secos" },
+            { "value": "ask", "label": "Depende del producto", "text": "Los alérgenos dependen del producto y los confirma una persona de la empresa" }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "sources": [
+    {
+      "id": "business_info",
+      "order": 5,
+      "panel_section": "Ajustes → Agente",
+      "texts": {
+        "not_set": "(The business has not written anything else.)"
+      }
+    },
+    {
+      "id": "hours",
+      "order": 10,
+      "panel_section": "Ajustes → Empresa → Horario de atención",
+      "texts": {
+        "open_now": "Opening hours: {hours}. Right now it is open.",
+        "closed_now": "Opening hours: {hours}. Right now it is closed."
+      }
+    },
+    {
+      "id": "exchange_rate",
+      "order": 20,
+      "panel_section": "Ajustes → Tasa de cambio",
+      "texts": {
+        "set": "Exchange rate of the day: {bs_per_usd} Bs per dollar (the search tool already gives prices in both)."
+      }
+    },
+    {
+      "id": "delivery",
+      "order": 30,
+      "panel_section": "Ajustes → Delivery",
+      "texts": {
+        "not_set": "Delivery: the business has not set it up; if asked, a person confirms whether and at what cost.",
+        "off": "Delivery: the business does not deliver; customers pick up their order.",
+        "flat_per_order": "Delivery: available, {price} to any address, on top of the order, {charged}.",
+        "flat_per_piece": "Delivery: available, {price} per piece to any address, on top of the order, {charged}.",
+        "zones_empty": "Delivery: available; the cost depends on the zone and a person confirms it.",
+        "zones": "Delivery: available, on top of the order, priced by zone ({charged}): {zones}. Ask which zone if you need it. Zones not listed: a person confirms whether and at what cost."
+      },
+      "fragments": {
+        "charged_per_order": "once per order",
+        "charged_per_piece": "charged per piece ordered: each piece pays it once (3 jugs, 3 times) and each product sold by weight or measure pays it once; quote_order adds it up"
+      }
+    },
+    {
+      "id": "payment_methods",
+      "order": 40,
+      "panel_section": "Ventas → Métodos de pago",
+      "texts": {
+        "none": "Payment methods: the business has not listed them; a person tells the customer how to pay.",
+        "one": "Payment method: the business accepts only {method}.",
+        "several": "Payment methods the business accepts (offer only these, by these names): {methods}."
+      },
+      "fragments": {
+        "method": "{name} (in {currency})",
+        "VES": "bolívares",
+        "USD": "dollars",
+        "EUR": "euros"
+      }
+    },
+    {
+      "id": "orders",
+      "order": 50,
+      "panel_section": "Ventas → Pedidos",
+      "texts": {
+        "list": "Orders of this customer (newest first; their only facts you may state about them):",
+        "line": "- Placed on {date}, {fulfillment}: {items}. Status: {status}."
+      },
+      "fragments": {
+        "delivery": "delivery",
+        "pickup": "pickup at the store",
+        "awaiting_payment": "waiting for their payment: they pay with the details we sent and send the receipt here",
+        "payment_review": "we are reviewing their payment before confirming the order",
+        "confirmed": "payment confirmed; we are preparing it for the delivery or pickup",
+        "done": "completed: delivered or picked up",
+        "cancelled": "cancelled"
+      }
+    }
+  ]
+}

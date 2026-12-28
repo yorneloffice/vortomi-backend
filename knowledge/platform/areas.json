@@ -1,0 +1,69 @@
+{
+  "modes": [
+    {
+      "value": "answers",
+      "label": "Responde solo",
+      "active": true,
+      "text": "you attend it."
+    },
+    {
+      "value": "answers_and_notifies",
+      "label": "Responde y avisa al equipo",
+      "active": false,
+      "text": "you attend it; the business is notified."
+    },
+    {
+      "value": "hands_off",
+      "label": "Lo atiende una persona",
+      "active": true,
+      "text": "a person attends it: do not answer it."
+    }
+  ],
+  "areas": [
+    {
+      "id": "information",
+      "order": 10,
+      "label": "Información general",
+      "hint": "Dónde estás, horario y políticas",
+      "ai_description": "Where the business is, its opening hours, what it does and its policies (e.g. warranty or exchanges, before buying).",
+      "default_mode": "answers",
+      "allowed_modes": ["answers", "answers_and_notifies", "hands_off"]
+    },
+    {
+      "id": "sales",
+      "order": 20,
+      "label": "Ventas",
+      "hint": "Productos, precios y pedidos nuevos",
+      "ai_description": "Products or services, prices, availability and new orders.",
+      "default_mode": "answers",
+      "allowed_modes": ["answers", "answers_and_notifies", "hands_off"]
+    },
+    {
+      "id": "payments",
+      "order": 30,
+      "label": "Pagos",
+      "hint": "Cómo pagar y dudas de un pago",
+      "ai_description": "How to pay, and questions about a payment already made (choosing the method of a new order belongs to that order).",
+      "default_mode": "answers",
+      "allowed_modes": ["answers", "answers_and_notifies", "hands_off"]
+    },
+    {
+      "id": "deliveries",
+      "order": 40,
+      "label": "Entregas",
+      "hint": "Zonas, costos y cómo va un pedido",
+      "ai_description": "Delivery zones and costs, pickup, and how an order is going (the address of a new order belongs to that order).",
+      "default_mode": "answers",
+      "allowed_modes": ["answers", "answers_and_notifies", "hands_off"]
+    },
+    {
+      "id": "claims",
+      "order": 50,
+      "label": "Reclamos",
+      "hint": "Quejas, cambios y garantías de algo ya comprado",
+      "ai_description": "Complaints, returns, exchanges or warranty claims about something already bought.",
+      "default_mode": "hands_off",
+      "allowed_modes": ["answers", "answers_and_notifies", "hands_off"]
+    }
+  ]
+}

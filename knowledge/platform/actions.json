@@ -1,0 +1,89 @@
+{
+  "actions": [
+    {
+      "name": "search_products",
+      "label": "Buscar productos y precios",
+      "available": true,
+      "required": false,
+      "requires": [],
+      "ai_description": "Searches the business catalog by words (product name, brand, model, size, use) and returns matching products with their price in dollars and bolívares and their availability. Use it before giving any price or stock.",
+      "parameters": {
+        "query": "Words to look for, e.g. \"pastillas freno corolla\" or \"recarga 19\"."
+      },
+      "results": {
+        "nothing_found": "Nothing in the catalog matches. Do not offer anything else as if it existed.",
+        "no_product_named": "Ask the customer which product they mean.",
+        "cannot_be_read": "The product list cannot be read right now. Do not give prices or availability: tell the customer you cannot check it at this moment and offer to pass the chat to a person.",
+        "a_few_minutes_old": "These prices are a few minutes old: say they may have changed slightly.",
+        "may_be_incomplete": "This list may be incomplete: if they ask for something that is not here, do not say it does not exist, say a person will confirm it."
+      }
+    },
+    {
+      "name": "read_document",
+      "label": "Leer una ficha de información",
+      "available": true,
+      "required": false,
+      "requires": [],
+      "ai_description": "Reads one of the business's information sheets; the list in your instructions says what each one covers. Call it before answering a question about something a sheet covers.",
+      "parameters": {
+        "document": "The id of the sheet, as the list gives it."
+      },
+      "results": {
+        "not_found": "There is no such sheet: use an id of the list in your instructions."
+      }
+    },
+    {
+      "name": "quote_order",
+      "label": "Calcular un pedido",
+      "available": true,
+      "required": false,
+      "requires": ["search_products"],
+      "ai_description": "Prices an order with the catalog and the delivery settings, without saving it. Call it once you have the products, quantities, pickup or delivery (zone and exact address), name and payment method; show the customer the summary it returns and ask them to confirm.",
+      "parameters": {
+        "customer_name": "Name the order goes under.",
+        "items": "Products with the exact catalog name, and how many.",
+        "quantity": "In the product sale unit, up to 2 decimals: 2 pieces, or 0.15 for 150 g of something sold by the kilo.",
+        "zone": "Delivery zone, as the business names it.",
+        "address": "Exact delivery address with a reference point.",
+        "payment_method": "The payment method the customer chose.",
+        "payment_method_not_listed": "How the customer says they will pay (the business has not listed its methods)."
+      },
+      "results": {
+        "incomplete": "Incomplete order: {missing}. Ask the customer for what is missing.",
+        "pickup": "pickup at the store",
+        "delivery_cost_unknown": "delivery cost to be confirmed by a person",
+        "total_without_delivery": "The total does not include delivery yet."
+      }
+    },
+    {
+      "name": "place_order",
+      "label": "Registrar un pedido",
+      "available": true,
+      "required": false,
+      "requires": ["quote_order"],
+      "ai_description": "Saves the order and passes it to a person of the team, who confirms payment and delivery. Only after the customer clearly confirmed the summary of quote_order, with exactly the same data.",
+      "parameters": {
+        "customer_confirmed": "True only if the customer confirmed the summary."
+      },
+      "results": {
+        "not_confirmed": "The customer has not confirmed the summary yet: show it and ask them to confirm first.",
+        "saved_with_method": "The business answers the customer itself with the payment details: your reply is not sent this time.",
+        "saved_without_method": "Thank the customer and tell them, in first person, that you will send them how to pay and confirm the delivery shortly."
+      }
+    },
+    {
+      "name": "hand_off_to_person",
+      "label": "Pasar a una persona",
+      "available": true,
+      "required": true,
+      "requires": [],
+      "ai_description": "Passes the conversation to a person of the team, who continues it. Use it when the customer asks for a person (\"customer_asked\"), wants something you cannot do (\"purchase\"), or you cannot answer (\"agent_unsure\").",
+      "ai_description_when_areas_handed_off": "If the message is about a topic a person attends, use \"topic_for_team\".",
+      "ai_description_when_catalog_down": "The product list cannot be read now: for any question about products, prices, availability or an order, use \"catalog_unavailable\".",
+      "parameters": {},
+      "results": {
+        "done": "In first person, say you will check it and get back to them shortly. Do not mention anyone else."
+      }
+    }
+  ]
+}

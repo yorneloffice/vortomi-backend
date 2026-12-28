@@ -1,14 +1,28 @@
 import { type AgentTool, type ChatModel, type ChatReply, type ChatRequest, ModelBusyError } from './chat-model.ts'
+import type { Platform } from '../knowledge/platform.ts'
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models'
-/** Model turns that may call tools before the agent must have answered. */
-const MAX_ROUNDS = 4
-// The free tier takes 20-30 s per call (measured 29 Oct 2026); paid answers in seconds.
-const TIMEOUT_MS = 60_000
-/** Waits before trying again a call that failed for a moment (busy, overloaded, slow, network). */
-const RETRY_DELAYS_MS = [2_000, 6_000]
-/** Gemini's own "try again in N s" is followed up to this long. */
-const MAX_RETRY_AFTER_MS = 15_000
+
+/** How far one answer may go with the model (knowledge/platform/settings.json). */
+export interface ModelLimits {
+  /** Model turns that may call tools before the agent must have answered. */
+  maxToolRounds: number
+  maxOutputTokens: number
+  /** The free tier takes 20-30 s per call (measured 29 Oct 2026); paid answers in seconds. */
+  timeoutMs: number
+  /** Waits before trying again a call that failed for a moment (busy, overloaded, slow, network). */
+  retryDelaysMs: readonly number[]
+  /** Gemini's own "try again in N s" is followed up to this long. */
+  maxRetryAfterMs: number
+}
+
+export const modelLimits = ({ settings: { model } }: Platform): ModelLimits => ({
+  maxToolRounds: model.max_tool_rounds,
+  maxOutputTokens: model.max_output_tokens,
+  timeoutMs: model.timeout_seconds * 1000,
+  retryDelaysMs: model.retry_delays_seconds.map((s) => s * 1000),
+  maxRetryAfterMs: model.max_retry_after_seconds * 1000,
+})
 
 /** A Gemini content: kept as the API returns it, so whatever it carries (thought signatures) goes back intact. */
 interface Content {
@@ -35,8 +49,8 @@ export class GeminiModel implements ChatModel {
   constructor(
     private readonly apiKey: string,
     private readonly model: string,
+    private readonly limits: ModelLimits,
     private readonly fetchFn: typeof fetch = fetch,
-    private readonly retryDelaysMs: readonly number[] = RETRY_DELAYS_MS,
   ) {}
 
   async reply(request: ChatRequest): Promise<ChatReply> {
@@ -44,7 +58,7 @@ export class GeminiModel implements ChatModel {
     const tools = new Map(request.tools.map((tool) => [tool.name, tool]))
     const usage = { inputTokens: 0, outputTokens: 0 }
 
-    for (let round = 0; round < MAX_ROUNDS; round++) {
+    for (let round = 0; round < this.limits.maxToolRounds; round++) {
       const response = await this.generate(request.system, contents, request.tools)
       usage.inputTokens += response.usageMetadata?.promptTokenCount ?? 0
       usage.outputTokens += (response.usageMetadata?.candidatesTokenCount ?? 0) + (response.usageMetadata?.thoughtsTokenCount ?? 0)
@@ -60,7 +74,7 @@ export class GeminiModel implements ChatModel {
       contents.push(content)
       contents.push({ role: 'user', parts: await Promise.all(calls.map((call) => runTool(tools, call))) })
     }
-    throw new Error(`Gemini kept calling tools after ${MAX_ROUNDS} rounds`)
+    throw new Error(`Gemini kept calling tools after ${this.limits.maxToolRounds} rounds`)
   }
 
   /**
@@ -72,10 +86,10 @@ export class GeminiModel implements ChatModel {
       try {
         return await this.call(system, contents, tools)
       } catch (error) {
-        const delay = this.retryDelaysMs[attempt]
+        const delay = this.limits.retryDelaysMs[attempt]
         if (delay === undefined || !passing(error)) throw error
         // Gemini's own "try again in N s" wins, within limits (at most 10 times our own wait, and 15 s).
-        await sleep(error instanceof ModelBusyError && error.retryAfterMs ? Math.min(error.retryAfterMs, MAX_RETRY_AFTER_MS, Math.max(delay, 1) * 10) : delay)
+        await sleep(error instanceof ModelBusyError && error.retryAfterMs ? Math.min(error.retryAfterMs, this.limits.maxRetryAfterMs, Math.max(delay, 1) * 10) : delay)
       }
     }
   }
@@ -89,9 +103,9 @@ export class GeminiModel implements ChatModel {
         systemInstruction: { parts: [{ text: system }] },
         contents,
         tools: tools.length ? [{ functionDeclarations: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) }] : undefined,
-        generationConfig: { maxOutputTokens: 2048 },
+        generationConfig: { maxOutputTokens: this.limits.maxOutputTokens },
       }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(this.limits.timeoutMs),
     })
     if (response.status === 429 || response.status === 500 || response.status === 503) {
       const retryAfter = Number(response.headers.get('retry-after'))

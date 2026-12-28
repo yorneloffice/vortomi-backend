@@ -1,0 +1,10 @@
+{
+  "phrases": [
+    { "group": "files", "key": "image", "text": "¡Listo, me llegó la foto! Ya te confirmo 😊" },
+    { "group": "files", "key": "audio", "text": "¡Recibido! Ya te respondo 😊" },
+    { "group": "files", "key": "document", "text": "¡Me llegó el documento! Dame un momentico 😊" },
+    { "group": "files", "key": "video", "text": "¡Recibido! Déjame verlo y te respondo 😊" },
+    { "group": "files", "key": "while_closed", "text": "¡Recibido! 😊 Ahorita estamos cerrados, pero apenas abramos te respondo." },
+    { "group": "catalog", "key": "cannot_be_read", "text": "¡Enseguida te confirmamos, danos un momento! 😊" }
+  ]
+}
