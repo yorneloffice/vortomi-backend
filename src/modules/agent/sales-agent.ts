@@ -11,6 +11,7 @@ import { type TenantScope, withTenant } from '../tenancy/tenant-scope.ts'
 import { type PromptFacts, orderLineText, systemPrompt } from './agent-prompt.ts'
 import { historyText, mediaTurn } from './media-turn.ts'
 import { type AgentCatalog, catalogRules, externalCatalog, inventoryCatalog } from './agent-catalog.ts'
+import { promisesAnAnswer, saysOrderTaken } from './promise-check.ts'
 import { type AgentIntent, type OrderDesk, agentTools, handOffTool } from './agent-tools.ts'
 import { dayIn } from '../../shared/time-zone.ts'
 import { OrderService } from '../orders/order-service.ts'
@@ -26,6 +27,8 @@ import type { ChatModel, ChatRequest, ChatTurn } from './chat-model.ts'
 /** What the agent thinks with: a language model and the platform's knowledge. It cannot answer without both. */
 export interface AgentBrain {
   model: ChatModel
+  /** Whether some model is on now (the console can turn them all off); left out, it always is. */
+  ready?: () => Promise<boolean>
   platform: Platform
 }
 
@@ -85,7 +88,7 @@ export class SalesAgent {
    * later) and nothing else replies automatically; if not, the away message may.
    */
   async takes(tenantId: string, trigger: InboundTrigger): Promise<boolean> {
-    if (!this.brain) return false
+    if (!this.brain || !(await isReady(this.brain))) return false
     const on = await withTenant(this.db, tenantId, (scope) => this.isOn(scope, trigger.timestamp))
     if (!on) return false
     if (this.now().getTime() - trigger.timestamp.getTime() <= freshMs(this.brain.platform)) this.schedule(tenantId, trigger.conversationId)
@@ -97,6 +100,8 @@ export class SalesAgent {
     if (!this.brain) return
     const { model, platform } = this.brain
     try {
+      // Turned off while this message waited: it stays for the team, as any other from now on.
+      if (!(await isReady(this.brain))) return
       const context = await withTenant(this.db, tenantId, (scope) => this.context(scope, platform, conversationId))
       if (!context) return
       if (context.media === 'silent') return
@@ -112,6 +117,7 @@ export class SalesAgent {
           ? { system: systemPrompt(platform, context.facts), history: context.history, tools: [handOffTool(platform.actions.hand_off_to_person, intent, { areasHandedOff: handedOffAreas(platform, context.facts.content).size > 0 })] }
           : await this.sellingRequest(platform, tenantId, conversationId, context, intent),
       )
+      if (reply.failedBefore) this.options.log.warn({ tenantId, conversationId, failed: reply.failedBefore.map(({ name, error }) => ({ name, error: error instanceof Error ? error.message : String(error) })) }, 'The sales agent answered with a backup model')
       // A just-placed order is answered with one message the server writes: how to pay it.
       // Product questions while the company's system cannot be read: always the same short line.
       const body = (intent.placed && paymentBody(intent.placed.quote)) || (intent.handoff === 'catalog_unavailable' ? platform.phrases['catalog.cannot_be_read'] : reply.text)
@@ -122,7 +128,8 @@ export class SalesAgent {
         // An order just placed or a hand-off already happened, so those always go out.
         if (!intent.placed && !intent.handoff && (await this.latestInbound(scope, conversationId)) !== context.waMessageId) return null
         const answer = await this.store(scope, context.target, conversationId, botMessageId('sales-agent', context.waMessageId), body)
-        if (intent.handoff) await this.handOff(scope, conversationId, intent.handoff)
+        const reason = intent.handoff ?? (leavesThemWaiting(reply.text, context.followUp) ? 'agent_unsure' : null)
+        if (reason) await this.handOff(scope, conversationId, reason)
         else await this.clearAgentError(scope, conversationId)
         return answer
       })
@@ -415,6 +422,14 @@ export class SalesAgent {
 
 /** A message stored later than this (recovered after an outage) gets no automatic answer. */
 const freshMs = ({ settings }: Platform) => settings.conversation.ignore_messages_older_than_minutes * 60_000
+
+const isReady = async (brain: AgentBrain): Promise<boolean> => !brain.ready || (await brain.ready())
+
+/**
+ * The model promised an answer without passing the chat, or said an order was taken without saving
+ * it: a person has to know. While an order is in progress, saying it is confirmed is simply true.
+ */
+const leavesThemWaiting = (reply: string, orderInProgress: boolean): boolean => promisesAnAnswer(reply) || (!orderInProgress && saysOrderTaken(reply))
 
 /** The payment message of a placed order; null when it has no method (the model's own words go). */
 function paymentBody(quote: OrderQuote): string | null {

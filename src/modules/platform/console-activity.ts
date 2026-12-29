@@ -38,6 +38,7 @@ const ACTIONS: Record<string, Resolve> = {
   'PUT /tenants/:tenantId/catalog-source': 'catalog.connected',
   'PUT /tenants/:tenantId/catalog-source/enabled': (body) => ((body as { enabled?: boolean } | null)?.enabled ? 'catalog.enabled' : 'catalog.disabled'),
   'DELETE /tenants/:tenantId/catalog-source': 'catalog.removed',
+  'PUT /ai-models': 'ai_models.changed',
   'POST /business-types': 'business_type.created',
   'POST /business-types/reclassify': 'business_type.reclassified',
 }

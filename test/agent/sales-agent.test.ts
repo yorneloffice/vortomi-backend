@@ -193,6 +193,34 @@ describe('answering', () => {
     expect(model.requests).toHaveLength(1)
   })
 
+  it('a promise to answer later without passing the chat warns the team anyway', async () => {
+    const { conversationId } = await customerWrites('584121000061', '¿Tienen estacionamiento?')
+    model.answer = '¡Déjame revisarlo y te confirmo! 😊'
+    await agentWith(model).answer(a.tenantId, conversationId)
+    expect(await botMessages(conversationId)).toHaveLength(1)
+    expect(await handoff(conversationId)).toBe('agent_unsure')
+  })
+
+  it('an order said to be taken but never saved warns the team', async () => {
+    const { conversationId } = await customerWrites('584121000062', 'Sí, confirmo')
+    model.answer = '¡Listo! Ya tomamos tu pedido. 😊'
+    await agentWith(model).answer(a.tenantId, conversationId)
+    expect(await handoff(conversationId)).toBe('agent_unsure')
+  })
+
+  it('with every model turned off in the console it neither takes nor answers, until one is on again', async () => {
+    const { conversationId } = await customerWrites('584121000063', '¿Tienen pastillas?')
+    let on = false
+    const agent = new SalesAgent(t.db, new BotDelivery(t.db, credentials, sender), { model, ready: () => Promise.resolve(on), platform }, { monthlyCap: 1000, debounceMs: 60_000, log: silentLog, now: () => NOW })
+    expect(await agent.takes(a.tenantId, { conversationId, timestamp: NOW } as never)).toBe(false)
+    await agent.answer(a.tenantId, conversationId)
+    expect(await botMessages(conversationId)).toEqual([])
+    expect(await handoff(conversationId)).toBeNull()
+    on = true
+    await agent.answer(a.tenantId, conversationId)
+    expect(await botMessages(conversationId)).toHaveLength(1)
+  })
+
   it('a failing model sends nothing and passes the chat to a person', async () => {
     const { conversationId } = await customerWrites('584121000007')
     model.failWith = new ModelBusyError('429 quota')
@@ -528,8 +556,8 @@ describe('what the company chose in «Quién atiende» and wrote in its sheets',
       { ...base, tenantId: a.tenantId, title: 'Promo vieja', body: long('APAGADA'), active: false },
       { ...base, tenantId: b.tenantId, title: 'Ajena', body: long('DE-OTRA-EMPRESA') },
     ]
-    // One by one: they are listed in the order they were created.
-    for (const sheet of sheets) await t.db.insert(agentDocuments).values(sheet)
+    // Listed in the order they were created: a second apart, since the clock can repeat itself.
+    await t.db.insert(agentDocuments).values(sheets.map((sheet, i) => ({ ...sheet, createdAt: new Date(NOW.getTime() + i * 1000) })))
     const { conversationId } = await customerWrites('584125559303', '¿Aceptan cambios?')
     model.toolCalls = [{ name: 'read_document', args: { document: '2' } }]
     await agentWith(model).answer(a.tenantId, conversationId)

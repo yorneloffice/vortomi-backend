@@ -40,3 +40,21 @@ describe('«Conectar WhatsApp» (Embedded Signup) settings', () => {
     expect(() => loadEnv({ ...base, META_SIGNUP_APP_ID: 'abc', META_SIGNUP_APP_SECRET: 's'.repeat(32), META_SIGNUP_CONFIG_ID: '1' })).toThrow(EnvValidationError)
   })
 })
+
+describe('AGENT_MODEL', () => {
+  it('is Gemini unless told otherwise; a model of another provider without its key stops the server', () => {
+    expect(loadEnv({ ...base }).AGENT_MODEL).toBe('gemini-3.5-flash-lite')
+    expect(loadEnv({ ...base, AGENT_MODEL: 'qwen4-35b-a3b', OPENROUTER_API_KEY: 'k'.repeat(24) }).AGENT_MODEL).toBe('qwen4-35b-a3b')
+    expect(() => loadEnv({ ...base, AGENT_MODEL: 'qwen4-35b-a3b' })).toThrow('OPENROUTER_API_KEY')
+    // Half of Cloudflare's pair is not enough.
+    expect(() => loadEnv({ ...base, AGENT_MODEL: 'cloudflare-gemma-4-26b-a4b-it', CLOUDFLARE_AI_TOKEN: 'k'.repeat(40) })).toThrow('CLOUDFLARE_ACCOUNT_ID')
+  })
+
+  it('AGENT_BACKUP_MODELS: a list in order; one without its key stops the server', () => {
+    expect(loadEnv({ ...base }).AGENT_BACKUP_MODELS).toEqual([])
+    const keys = { OPENROUTER_API_KEY: 'k'.repeat(24), GEMINI_API_KEY: 'k'.repeat(24) }
+    expect(loadEnv({ ...base, ...keys, AGENT_MODEL: 'deepseek-v4.1-flash', AGENT_BACKUP_MODELS: 'gemini-3.5-flash-lite, qwen4-35b-a3b' }).AGENT_BACKUP_MODELS).toEqual(['gemini-3.5-flash-lite', 'qwen4-35b-a3b'])
+    expect(() => loadEnv({ ...base, ...keys, AGENT_BACKUP_MODELS: 'cloudflare-gemma-4-26b-a4b-it' })).toThrow('AGENT_BACKUP_MODELS')
+    expect(() => loadEnv({ ...base, AGENT_BACKUP_MODELS: 'gemini-3.5-flash-lite' })).toThrow('AGENT_BACKUP_MODELS')
+  })
+})

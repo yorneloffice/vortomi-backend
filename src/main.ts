@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { LOG_REDACT_PATHS, buildApp, redactUrl } from './app.ts'
-import { loadEnv, signupSettings } from './config/env.ts'
+import { loadEnv, modelKeys, signupSettings } from './config/env.ts'
 import { setBillingEnforcement } from './modules/subscriptions/billing-enforcement.ts'
 import { createDatabase } from './db/client.ts'
 import { SupabaseTokenVerifier } from './modules/access/supabase-token-verifier.ts'
@@ -16,7 +16,7 @@ import { WebhookInbox } from './modules/inbox/webhook-inbox.ts'
 import { WEBHOOK_MAX_ATTEMPTS, WebhookProcessor } from './modules/inbox/webhook-processor.ts'
 import { BcvRateService } from './modules/exchange-rates/bcv-rate.service.ts'
 import { HttpBcvSource } from './modules/exchange-rates/bcv-source.ts'
-import { GeminiModel, modelLimits } from './modules/agent/gemini-model.ts'
+import { ModelRoster } from './modules/agent/model-roster.ts'
 import { SalesAgent } from './modules/agent/sales-agent.ts'
 import { type Knowledge, loadKnowledge } from './modules/knowledge/knowledge.ts'
 import { CatalogConnectionService } from './modules/catalog-source/catalog-connection-service.ts'
@@ -103,6 +103,15 @@ async function main(): Promise<void> {
   const signup = signupSettings(env)
   const appSecrets = [...new Set([env.META_APP_SECRET, ...env.META_ADDITIONAL_APP_SECRETS, ...(signup ? [signup.appSecret] : [])])]
   const feed = new InboxFeed()
+  // Which models answer, and in what order: the console chooses (Ajustes → Inteligencia artificial).
+  const models = platform
+    ? new ModelRoster(db, {
+        keys: modelKeys(env),
+        initial: [env.AGENT_MODEL, ...env.AGENT_BACKUP_MODELS],
+        platform,
+        log: { error: (obj: object, message?: string) => app.log.error(obj, message) },
+      })
+    : null
   // The chat's files: each store only when its key is set (env.ts).
   const mediaStores: MediaStores = {
     cloudinary: env.CLOUDINARY_URL ? new CloudinaryStore(parseCloudinaryUrl(env.CLOUDINARY_URL)) : null,
@@ -155,7 +164,8 @@ async function main(): Promise<void> {
       accountPasswords: env.SUPABASE_SECRET_KEY ? new SupabaseAccountPasswords(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY) : null,
       // «Cambiar correo» in the console (mockup web-55): same admin API and key.
       accountEmails: env.SUPABASE_SECRET_KEY ? new SupabaseAccountEmails(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY) : null,
-      agent: { modelReady: Boolean(env.GEMINI_API_KEY && platform), monthlyCap, knowledge },
+      agent: { modelReady: () => models?.ready() ?? Promise.resolve(false), monthlyCap, knowledge },
+      aiModels: models,
       ...(signup
         ? {
             signup: {
@@ -172,10 +182,10 @@ async function main(): Promise<void> {
   )
 
   // Automatic answers: the sales agent where its company keeps it on, else the away message.
-  // Without a model key, or with a mistake in its knowledge, the agent stays off for every company.
+  // With every model off or without its key, or with a mistake in its knowledge, the agent stays off for every company.
   if (knowledgeError) app.log.error({ err: knowledgeError }, 'Agent knowledge could not be loaded: the agent is off for every company')
   const delivery = new BotDelivery(db, credentials, cloudApi, cloudApi, app.log)
-  const brain = env.GEMINI_API_KEY && platform ? { model: new GeminiModel(env.GEMINI_API_KEY, env.AGENT_MODEL, modelLimits(platform)), platform } : null
+  const brain = models && platform ? { model: models, ready: () => models.ready(), platform } : null
   const debounceMs = (platform?.settings.conversation.wait_before_answer_seconds ?? 0) * 1000
   const salesAgent = new SalesAgent(db, delivery, brain, { monthlyCap, debounceMs, log: app.log, catalogs })
   const receipts = new ReceiptCollector(db, credentials, cloudApi, delivery, app.log)

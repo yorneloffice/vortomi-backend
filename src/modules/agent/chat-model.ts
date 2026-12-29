@@ -27,6 +27,14 @@ export interface ChatReply {
   /** What to send to the customer. */
   text: string
   usage: { inputTokens: number; outputTokens: number }
+  /** The models tried before the one that answered, when any failed. */
+  failedBefore?: FailedModel[]
+}
+
+/** A model that could not answer, and what went wrong. */
+export interface FailedModel {
+  name: string
+  error: unknown
 }
 
 export interface ChatModel {
@@ -39,8 +47,21 @@ export class ModelBusyError extends Error {
     detail: string,
     /** How long the model asked to wait before trying again, when it said. */
     readonly retryAfterMs: number | null = null,
+    /** The provider's HTTP status, when it gave one. */
+    readonly status: number | null = null,
   ) {
     super(`Model unavailable for now: ${detail}`)
     this.name = 'ModelBusyError'
+  }
+}
+
+/** The provider refused the request itself (key, balance, content): trying again would not help. */
+export class ModelRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+    this.name = 'ModelRefusedError'
   }
 }

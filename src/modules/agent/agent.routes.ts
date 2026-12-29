@@ -14,7 +14,7 @@ export interface AgentRoutesOptions {
 
 /** Whether the agent can answer, how much, and what it is made of (null: the knowledge folder has a mistake). */
 export interface AgentAvailability {
-  modelReady: boolean
+  modelReady: () => Promise<boolean>
   monthlyCap: number
   knowledge: Knowledge | null
 }

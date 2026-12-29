@@ -2,7 +2,8 @@
 // again before giving up; a refused request is not. Fetch is a fake: no call leaves the test.
 import { describe, expect, it } from 'vitest'
 import { ModelBusyError } from '../../src/modules/agent/chat-model.ts'
-import { GeminiModel, modelLimits } from '../../src/modules/agent/gemini-model.ts'
+import { GeminiModel } from '../../src/modules/agent/gemini-model.ts'
+import { modelLimits } from '../../src/modules/agent/model-call.ts'
 import { platform } from '../helpers/platform.ts'
 
 const answer = () => Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: 'Hola' }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2 } })

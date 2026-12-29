@@ -124,7 +124,7 @@ describe('areas, facts and the adjustable rule', () => {
   })
 
   it('says it is unavailable, without failing, when the knowledge folder has a mistake', async () => {
-    const broken = await buildTestApp(t.db, { agent: { modelReady: false, monthlyCap: 0, knowledge: null } })
+    const broken = await buildTestApp(t.db, { agent: { modelReady: () => Promise.resolve(false), monthlyCap: 0, knowledge: null } })
     const answer = await broken.inject({ method: 'GET', url: `/api/tenants/${a.tenantId}/agent`, headers: await bearer(who.laura) })
     expect(answer.json()).toEqual({ error: 'agent_unavailable' })
     await broken.close()

@@ -169,10 +169,10 @@ export function agentTools(actions: Actions, intent: AgentIntent, { catalog, des
       },
       run: async (args) => {
         if (args['customerConfirmed'] !== true) throw new Error(placing.results.not_confirmed)
-        const quote = await quoteOrder(readOrder(quoting, args), catalog, desk.terms)
-        const { code } = await desk.place(quote)
+        // Asked twice in one answer (a model that repeats itself, or a backup starting over): the saved one stands.
+        const quote = intent.placed?.quote ?? (await quoteOrder(readOrder(quoting, args), catalog, desk.terms))
+        intent.placed ??= { ...(await desk.place(quote)), quote }
         intent.handoff = 'order_placed'
-        intent.placed = { code, quote }
         // The code stays internal: customers are never given it.
         return {
           saved: true,

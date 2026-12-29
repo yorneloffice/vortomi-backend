@@ -20,6 +20,7 @@ export const settingsFile = z.strictObject({
     timeout_seconds: count,
     retry_delays_seconds: z.array(z.number().min(0)).max(5),
     max_retry_after_seconds: count,
+    with_backup: z.strictObject({ timeout_seconds: count, retry_delays_seconds: z.array(z.number().min(0)).max(5) }),
   }),
   conversation: z.strictObject({
     history_messages: count.max(100),

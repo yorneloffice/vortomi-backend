@@ -56,7 +56,7 @@ export class AgentSettingsService {
   constructor(
     private readonly knowledge: Knowledge,
     private readonly documents: AgentDocumentService,
-    private readonly modelReady: boolean,
+    private readonly modelReady: () => Promise<boolean>,
     private readonly monthlyCap: number,
     private readonly now: () => Date = () => new Date(),
   ) {}
@@ -79,8 +79,8 @@ export class AgentSettingsService {
       humanPauseMinutes: saved?.humanPauseMinutes ?? options.human_pause_minutes.default,
       /** Only for panels opened before the sheets existed; the agent no longer reads it. */
       businessInfo: saved?.businessInfo ?? '',
-      /** False when the platform has no model configured: the agent cannot answer anywhere. */
-      modelReady: this.modelReady,
+      /** False when the platform has no model on: the agent cannot answer anywhere. */
+      modelReady: await this.modelReady(),
       /** This month's answers against the monthly cap. */
       usage: { replies: usage?.replies ?? 0, cap: this.monthlyCap },
       rules: platform.rules.company_rules.map((rule) => {

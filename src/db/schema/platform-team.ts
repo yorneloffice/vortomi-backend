@@ -100,6 +100,8 @@ export const CONSOLE_ACTIONS = [
   'subscription.exempted',
   'subscription.exemption_changed',
   'subscription.exemption_removed',
+  // Mockup web-66: which models answer, or their order. Of the whole platform, so without a company.
+  'ai_models.changed',
 ] as const
 export type ConsoleAction = (typeof CONSOLE_ACTIONS)[number]
 

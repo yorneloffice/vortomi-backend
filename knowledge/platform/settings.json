@@ -4,7 +4,8 @@
     "max_output_tokens": 2048,
     "timeout_seconds": 60,
     "retry_delays_seconds": [2, 6],
-    "max_retry_after_seconds": 15
+    "max_retry_after_seconds": 15,
+    "with_backup": { "timeout_seconds": 30, "retry_delays_seconds": [1] }
   },
   "conversation": {
     "history_messages": 20,

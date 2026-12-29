@@ -98,7 +98,8 @@ en la otra.
   copias terminan contradiciéndose.
 - **Todo lo que dice una ficha se le puede contar a cualquier cliente.** No escribir nada privado.
 - **Nunca poner claves, contraseñas ni datos de clientes** en ningún archivo.
-- El modelo de IA y su clave están en las variables del servidor, no aquí. El tope de respuestas al mes también se
+- Los modelos de IA se eligen en la consola (Ajustes → Inteligencia artificial) y sus claves están en las variables del
+  servidor, no aquí. En `settings.json`, `with_backup` es cuánto se espera a cada uno cuando hay otro detrás. El tope de respuestas al mes también se
   puede cambiar con la variable `AGENT_MONTHLY_REPLY_CAP`, que manda sobre `settings.json`.
 - Los nombres de los campos van en inglés. Lo que lee la IA también, y lo que lee el cliente o la empresa, en español.
 

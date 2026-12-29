@@ -27,6 +27,7 @@ import { VariantTypeService } from '../modules/inventory/variant-type-service.ts
 import { inventoryRoutes } from '../modules/inventory/inventory.routes.ts'
 import { UsageService } from '../modules/usage/usage-service.ts'
 import { usageRoutes } from '../modules/usage/usage.routes.ts'
+import type { ModelRoster } from '../modules/agent/model-roster.ts'
 import { platformRoutes } from '../modules/platform/platform.routes.ts'
 import { type AuthenticatorFactors, SupabaseAuthenticatorFactors } from '../modules/platform/authenticator-factors.ts'
 import { PlatformTeamService } from '../modules/platform/platform-team-service.ts'
@@ -101,6 +102,8 @@ export interface ApiOptions {
   bcv: Pick<BcvRateService, 'refresh'>
   catalogs?: Pick<CatalogSources, 'systemRate'>
   catalogConnections?: CatalogConnectionService
+  /** The models the agent thinks with, for the console to choose; null: it cannot. */
+  aiModels?: ModelRoster | null
   agent: AgentAvailability
   signup?: { exchange: BusinessTokenExchange; launch: SignupLaunch }
   authenticatorFactors?: AuthenticatorFactors
@@ -128,7 +131,7 @@ export const publicApiRoutes: FastifyPluginAsync<{ db: Database; resetLinks: Pas
  * The panel's API (/api). Everything in here requires a verified Supabase session;
  * company data is only reached through inCompany() (membership + withTenant).
  */
-export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verifier, credentials, sender, templateRegistry, wabaDirectory, feed, bcv, catalogs, catalogConnections, agent, signup, authenticatorFactors, staffAccounts, mediaStores, paymentProofs, accountEmails, resetLinks }) => {
+export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verifier, credentials, sender, templateRegistry, wabaDirectory, feed, bcv, catalogs, catalogConnections, aiModels, agent, signup, authenticatorFactors, staffAccounts, mediaStores, paymentProofs, accountEmails, resetLinks }) => {
   installErrorHandler(app, toApiError)
   app.decorateRequest('identity', null)
   app.addHook('onRequest', authenticate(verifier))
@@ -150,7 +153,7 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
   const platformTeam = new PlatformTeamService(db, authenticatorFactors ?? new SupabaseAuthenticatorFactors(db), accounts, resetLinks)
   const companyResets = new CompanyPasswordResets(db, resetLinks, accounts)
   const memberEmails = new MemberEmailService(db, accountEmails, accounts)
-  await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, removal: channelRemoval, team: platformTeam, resets: companyResets, emails: memberEmails, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs, ...(catalogConnections ? { catalogConnections } : {}) })
+  await app.register(platformRoutes, { prefix: '/platform', directory, tenants: tenantAdmin, db, usage, types: businessTypes, channels: channelAdmin, removal: channelRemoval, team: platformTeam, resets: companyResets, emails: memberEmails, alerts: new PlatformAlertService(db, usage, { agentCap: agent.monthlyCap, webhookMaxAttempts: WEBHOOK_MAX_ATTEMPTS }), agentCap: agent.monthlyCap, bcv, paymentProofs, aiModels: aiModels ?? null, ...(catalogConnections ? { catalogConnections } : {}) })
   await app.register(platformInvitationRoutes, { team: platformTeam })
   await app.register(usageRoutes, { prefix: COMPANY, db, usage })
   const outbound = new OutboundService(db, conversationQueries, credentials, sender)

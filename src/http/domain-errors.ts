@@ -1,5 +1,6 @@
 import { AgentDocumentLimitError, AgentDocumentNotFoundError } from '../modules/agent/agent-document-service.ts'
 import { AgentUnavailableError } from '../modules/agent/agent.routes.ts'
+import { AiModelKeyMissingError, AiModelListError } from '../modules/agent/model-roster.ts'
 import { CompanyUnavailableError, CompanyUnpaidError, NotAMemberError } from '../modules/access/member-scope.ts'
 import { CatalogConnectionError } from '../modules/catalog-source/catalog-connection-service.ts'
 import { CatalogSourceError } from '../modules/catalog-source/catalog-read.ts'
@@ -133,6 +134,8 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
   [AgentDocumentNotFoundError, 404, 'agent_document_not_found'],
   [AgentDocumentLimitError, 409, 'agent_document_limit'],
   [AgentUnavailableError, 409, 'agent_unavailable'],
+  [AiModelListError, 409, 'ai_models_outdated'],
+  [AiModelKeyMissingError, 409, 'ai_model_key_missing'],
   [AssigneeCannotAttendError, 422, 'assignee_cannot_attend'],
   [OrderNotFoundError, 404, 'order_not_found'],
   [PaymentReferenceRequiredError, 409, 'payment_reference_required'],

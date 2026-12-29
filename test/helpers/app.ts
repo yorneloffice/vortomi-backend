@@ -235,7 +235,7 @@ export function buildTestApp(db: Database, overrides: Partial<AppDependencies> =
       staffAccounts: new FakeStaffAccounts(),
       accountPasswords: new FakeAccountPasswords(),
       accountEmails: new FakeAccountEmails(),
-      agent: { modelReady: false, monthlyCap: 1000, knowledge },
+      agent: { modelReady: () => Promise.resolve(false), monthlyCap: 1000, knowledge },
       ...overrides,
     },
     false,

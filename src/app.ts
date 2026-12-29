@@ -1,4 +1,5 @@
 import type { AgentAvailability } from './modules/agent/agent.routes.ts'
+import type { ModelRoster } from './modules/agent/model-roster.ts'
 import type { PaymentProofStore } from './modules/subscriptions/payment-proof-store.ts'
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify'
 import { sql } from 'drizzle-orm'
@@ -42,6 +43,8 @@ export interface AppDependencies {
   catalogConnections?: CatalogConnectionService
   /** Whether the sales agent has a model, its monthly cap per company and its knowledge (defaults: none, 1000, none). */
   agent?: AgentAvailability
+  /** The models the agent thinks with, for the console to choose; unset: it cannot (tests, or its knowledge has a mistake). */
+  aiModels?: ModelRoster | null
   /** «Conectar WhatsApp» (Embedded Signup); without it the panel does not offer the button. */
   signup?: { exchange: BusinessTokenExchange; launch: SignupLaunch }
   /** Our console admins' authenticator codes (Supabase Auth); defaults to reading its schema directly. */
@@ -116,8 +119,9 @@ export async function buildApp(deps: AppDependencies, logger: FastifyServerOptio
     feed: deps.feed,
     bcv: deps.bcv,
     ...(deps.catalogs ? { catalogs: deps.catalogs } : {}),
+    aiModels: deps.aiModels ?? null,
     ...(deps.catalogConnections ? { catalogConnections: deps.catalogConnections } : {}),
-    agent: deps.agent ?? { modelReady: false, monthlyCap: 1000, knowledge: null },
+    agent: deps.agent ?? { modelReady: () => Promise.resolve(false), monthlyCap: 1000, knowledge: null },
     ...(deps.signup ? { signup: deps.signup } : {}),
     ...(deps.authenticatorFactors ? { authenticatorFactors: deps.authenticatorFactors } : {}),
     ...(deps.staffAccounts ? { staffAccounts: deps.staffAccounts } : {}),

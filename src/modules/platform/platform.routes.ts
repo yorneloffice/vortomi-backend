@@ -26,6 +26,8 @@ import { ExemptionService } from '../subscriptions/subscription-exemptions.ts'
 import { SubscriptionSummaryService } from '../subscriptions/subscription-summary-service.ts'
 import type { PaymentProofStore } from '../subscriptions/payment-proof-store.ts'
 import { PlatformExchangeRateService } from './platform-exchange-rates.ts'
+import { aiModelRoutes } from './ai-models.routes.ts'
+import type { ModelRoster } from '../agent/model-roster.ts'
 import { platformExchangeRateRoutes } from './platform-exchange-rates.routes.ts'
 import type { CatalogConnectionService } from '../catalog-source/catalog-connection-service.ts'
 import { platformCatalogSourceRoutes } from '../catalog-source/catalog-source.routes.ts'
@@ -61,6 +63,8 @@ export interface PlatformRoutesOptions {
   paymentProofs: PaymentProofStore | null
   /** A company's own API as its catalog, configured from its page. */
   catalogConnections?: CatalogConnectionService
+  /** The models the agent thinks with (Ajustes → Inteligencia artificial); unset: those routes do not exist. */
+  aiModels?: ModelRoster | null
 }
 
 const tenantParams = z.object({ tenantId: z.uuid() })
@@ -75,7 +79,7 @@ const sinceQuery = z.object({ since: z.iso.datetime({ offset: true }) })
  * session signed in with the second factor (documentations/04, D12): this console
  * reaches every company, so a stolen password alone must not open it.
  */
-export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app, { directory, tenants, db, usage, types, channels, removal, team, alerts, resets, emails, agentCap = 1000, bcv, paymentProofs, catalogConnections }, done) => {
+export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app, { directory, tenants, db, usage, types, channels, removal, team, alerts, resets, emails, agentCap = 1000, bcv, paymentProofs, catalogConnections, aiModels }, done) => {
   app.addHook('preHandler', async (request) => {
     const identity = identityOf(request)
     const account = await directory.findAccount(identity.userId)
@@ -107,6 +111,8 @@ export const platformRoutes: FastifyPluginCallback<PlatformRoutesOptions> = (app
   })
   // Vortomi's own exchange rate (Ajustes → Tasa de cambio): same guard.
   void app.register(platformExchangeRateRoutes, { rates: new PlatformExchangeRateService(db), bcv })
+  // Which models answer in every company (Ajustes → Inteligencia artificial): same guard.
+  if (aiModels) void app.register(aiModelRoutes, { models: aiModels })
   if (catalogConnections) void app.register(platformCatalogSourceRoutes, { connections: catalogConnections })
 
   app.get('/tenants', async () => ({ tenants: await tenants.list() }))
