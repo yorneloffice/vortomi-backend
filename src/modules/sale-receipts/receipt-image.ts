@@ -25,7 +25,7 @@ export interface ReceiptData {
   attendedBy: string | null
   customerName: string
   lines: ReceiptLine[]
-  fulfillment: Fulfillment
+  fulfillment: Fulfillment | null
   /** Null: delivery whose cost was still to be confirmed. */
   deliveryCents: number | null
   bsPerUsd: string | null

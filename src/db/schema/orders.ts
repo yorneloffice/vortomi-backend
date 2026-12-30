@@ -3,10 +3,11 @@ import { check, customType, foreignKey, index, integer, numeric, pgTable, primar
 import { memberships } from './access.ts'
 import { createdAtColumn, oneOf, quantityColumn, tenantIdColumn, timestamptz, uuidIdColumn } from './columns.ts'
 import { conversations } from './conversations.ts'
-import { FULFILLMENTS, ORDER_STATUSES, SALE_UNITS } from './enums.ts'
+import { FULFILLMENTS, ORDER_ORIGINS, ORDER_STATUSES, SALE_UNITS } from './enums.ts'
 import { paymentMethods } from './payment-methods.ts'
 
-// Orders taken in a conversation (by the sales agent, for now). Prices are a snapshot taken when
+// Orders of a conversation: taken by the sales agent, or opened by a payment the customer sent
+// (then what was bought may still be missing: no lines until a person or the chat says it). Prices are a snapshot taken when
 // the order was placed, in US cents with the rate of that moment: later changes do not touch it.
 
 export const orders = pgTable(
@@ -22,8 +23,10 @@ export const orders = pgTable(
     status: text('status', { enum: ORDER_STATUSES }).notNull().default('awaiting_payment'),
     // What placed it, for idempotency: the customer message it answers (one order per message).
     sourceKey: text('source_key').notNull(),
+    origin: text('origin', { enum: ORDER_ORIGINS }).notNull().default('agent'),
     customerName: text('customer_name').notNull(),
-    fulfillment: text('fulfillment', { enum: FULFILLMENTS }).notNull(),
+    // Null: how it is received was not agreed yet (an order opened by a payment).
+    fulfillment: text('fulfillment', { enum: FULFILLMENTS }),
     zone: text('zone'),
     address: text('address'),
     // The method the customer chose (Ajustes → Métodos de pago); null when the company has none.
@@ -53,9 +56,10 @@ export const orders = pgTable(
     index('orders_conversation_created_idx').on(t.tenantId, t.conversationId, t.createdAt),
     check('orders_status_check', oneOf(t.status, ORDER_STATUSES)),
     check('orders_fulfillment_check', oneOf(t.fulfillment, FULFILLMENTS)),
+    check('orders_origin_check', oneOf(t.origin, ORDER_ORIGINS)),
     foreignKey({ name: 'orders_payment_method_fk', columns: [t.tenantId, t.paymentMethodId], foreignColumns: [paymentMethods.tenantId, paymentMethods.id] }),
     check('orders_amounts_check', sql`${t.subtotalCents} >= 0 and (${t.deliveryCents} is null or ${t.deliveryCents} >= 0)`),
-    check('orders_delivery_address_check', sql`${t.fulfillment} = 'pickup' or length(coalesce(${t.address}, '')) > 0`),
+    check('orders_delivery_address_check', sql`${t.fulfillment} is null or ${t.fulfillment} = 'pickup' or length(coalesce(${t.address}, '')) > 0`),
     check('orders_text_check', sql`length(${t.customerName}) between 1 and 80 and length(${t.notes}) <= 500 and length(coalesce(${t.address}, '')) <= 300`),
     check('orders_payment_reference_check', sql`length(coalesce(${t.paymentReference}, '')) <= 40`),
     check('orders_received_amount_check', sql`${t.receivedAmount} is null or ${t.receivedAmount} > 0`),

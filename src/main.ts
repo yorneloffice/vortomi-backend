@@ -25,6 +25,7 @@ import { CatalogCache } from './modules/catalog-source/external-catalog.ts'
 import { CatalogSourceError } from './modules/catalog-source/catalog-read.ts'
 import { companyIsActive } from './modules/tenancy/company-status.ts'
 import { AutoResponder } from './modules/messaging/auto-responder.ts'
+import { PurchaseReader } from './modules/orders/purchase-reader.ts'
 import { ReceiptCollector } from './modules/orders/receipt-collector.ts'
 import { AwayReplyService } from './modules/messaging/away-reply.ts'
 import { BotDelivery } from './modules/messaging/bot-delivery.ts'
@@ -138,6 +139,10 @@ async function main(): Promise<void> {
     }),
   )
 
+  const brain = models && platform ? { model: models, ready: () => models.ready(), platform } : null
+  // What a payment sent without an order is for, read from its chat with the same models.
+  const purchases = new PurchaseReader(db, brain, { monthlyCap, catalogs, log: { warn: (obj: object, message?: string) => app.log.warn(obj, message) } })
+
   // The app is built first so the processing pipeline can share its logger.
   // The webhook callback only runs after listen(), when `inbox` exists.
   const app = await buildApp(
@@ -155,6 +160,7 @@ async function main(): Promise<void> {
       catalogs,
       catalogConnections: new CatalogConnectionService(db, catalogs),
       mediaStores,
+      payments: { downloader: cloudApi, purchases },
       // Receipts of the payments to Vortomi: their own private bucket, same secret key as the chat's documents.
       paymentProofs: env.SUPABASE_SECRET_KEY
         ? supabaseProofStore(new SupabaseStore(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, fetch, PAYMENT_PROOFS_BUCKET))
@@ -185,10 +191,9 @@ async function main(): Promise<void> {
   // With every model off or without its key, or with a mistake in its knowledge, the agent stays off for every company.
   if (knowledgeError) app.log.error({ err: knowledgeError }, 'Agent knowledge could not be loaded: the agent is off for every company')
   const delivery = new BotDelivery(db, credentials, cloudApi, cloudApi, app.log)
-  const brain = models && platform ? { model: models, ready: () => models.ready(), platform } : null
   const debounceMs = (platform?.settings.conversation.wait_before_answer_seconds ?? 0) * 1000
   const salesAgent = new SalesAgent(db, delivery, brain, { monthlyCap, debounceMs, log: app.log, catalogs })
-  const receipts = new ReceiptCollector(db, credentials, cloudApi, delivery, app.log)
+  const receipts = new ReceiptCollector(db, credentials, cloudApi, delivery, app.log, purchases)
   const autoResponder = new AutoResponder(salesAgent, new AwayReplyService(db, delivery, app.log), app.log, receipts, companyIsActive(db))
   // Automatic answers run apart from the webhook queue, in order per conversation and a few at once:
   // a slow call to Meta (an away message, a receipt download) no longer holds back other companies.

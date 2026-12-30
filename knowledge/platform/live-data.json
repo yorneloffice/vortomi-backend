@@ -69,6 +69,8 @@
       "fragments": {
         "delivery": "delivery",
         "pickup": "pickup at the store",
+        "to_agree": "delivery or pickup still to be agreed",
+        "not_detailed": "what they bought is still being noted down",
         "awaiting_payment": "waiting for their payment: they pay with the details we sent and send the receipt here",
         "payment_review": "we are reviewing their payment before confirming the order",
         "confirmed": "payment confirmed; we are preparing it for the delivery or pickup",

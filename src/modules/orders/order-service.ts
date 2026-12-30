@@ -1,13 +1,14 @@
-import { randomBytes } from 'node:crypto'
-import { and, desc, eq, inArray, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { type Fulfillment, ORDER_STATUSES, type OrderStatus, type PaymentMethodType, type SaleUnit } from '../../db/schema/enums.ts'
-import { contacts, conversations, mediaFiles, orderLines, orderReceipts, orders, paymentMethods, saleReceipts, users } from '../../db/schema/index.ts'
+import { type Fulfillment, ORDER_STATUSES, type OrderOrigin, type OrderStatus, type PaymentMethodType, type SaleUnit } from '../../db/schema/enums.ts'
+import { contacts, conversations, mediaFiles, orderLines, orderReceipts, orders, paymentMethods, productVariants, saleReceipts, users } from '../../db/schema/index.ts'
 import type { MemberScope } from '../access/member-scope.ts'
 import { returnToAgent } from '../conversations/agent-handoff.ts'
 import { visibleConversations } from '../conversations/visibility.ts'
 import { type PaymentCurrency, currencyOf } from '../payment-methods/payment-method-types.ts'
 import type { TenantScope } from '../tenancy/tenant-scope.ts'
+import { newOrderCode } from './order-code.ts'
+import { OrderNotEditableError, type OrderLinesInput, OrderWithoutLinesError, checkMethod, hasLines, linesFrom, replaceLines } from './order-lines.ts'
 import type { OrderQuote } from './order-quote.ts'
 import { type StockShortfall, giveBackStock, takeStock } from './order-stock.ts'
 import { type PaymentAlerts, paymentAlerts } from './payment-alerts.ts'
@@ -20,31 +21,33 @@ export class OrderNotFoundError extends Error {
   }
 }
 
-/** "P-7K3F9Q": short enough to read out on the phone, without look-alike letters. */
-const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
-const newCode = () => `P-${[...randomBytes(6)].map((b) => ALPHABET[b % ALPHABET.length]).join('')}`
-
 export interface OrderView {
   id: string
   code: string
   status: OrderStatus
+  /** 'payment': opened by a payment sent in the chat; without lines, what was bought is still missing. */
+  origin: OrderOrigin
   /** Null when its number was taken out of Vortomi with its conversations deleted (mockup web-54). */
   conversationId: string | null
   contactName: string | null
   customerName: string
-  fulfillment: Fulfillment
+  /** Null: not agreed yet. */
+  fulfillment: Fulfillment | null
   zone: string | null
   address: string | null
   paymentMethod: { id: string; name: string; type: PaymentMethodType; currency: PaymentCurrency } | null
+  /** What the payment arrives in: its method's; without one, bolívares for a payment sent in the chat (it is nearly always a pago móvil), else dollars. */
+  currency: PaymentCurrency
   notes: string
   /** The bank reference of the payment, typed by whoever checked it. */
   paymentReference: string | null
-  /** What arrived, in the payment method's currency (dollars without a method), as the person wrote it. */
+  /** What arrived, in the order's currency, as the person wrote it. */
   receivedAmount: string | null
   /** When and by whom the payment was confirmed; null while it is not sold (or for a person who left). */
   confirmedAt: Date | null
   confirmedBy: string | null
-  lines: { name: string; quantity: number; saleUnit: SaleUnit; unitPriceCents: number }[]
+  /** variantId: a product of Vortomi's inventory; null when it is not from there. */
+  lines: { variantId: string | null; name: string; quantity: number; saleUnit: SaleUnit; unitPriceCents: number }[]
   subtotalCents: number
   deliveryCents: number | null
   bsPerUsd: string | null
@@ -55,7 +58,7 @@ export interface OrderView {
 /** An order as the customer knows it: no code, no amounts (the agent never quotes them again). */
 export interface RecentOrder {
   status: OrderStatus
-  fulfillment: Fulfillment
+  fulfillment: Fulfillment | null
   lines: { name: string; quantity: number; saleUnit: SaleUnit }[]
   createdAt: Date
 }
@@ -65,7 +68,7 @@ export interface OrderDetail extends OrderView {
   receipts: { mediaId: string; mimeType: string; sizeBytes: number; createdAt: Date }[]
   /** Null until the order is completed (or when the company gives no receipts). Code null: the team's own. */
   saleReceipt: { code: string | null; createdAt: Date } | null
-  /** What should arrive, in the payment method's currency; null when it cannot be known. */
+  /** What should arrive, in the order's currency; null when it cannot be known. */
   expectedAmount: string | null
   alerts: PaymentAlerts
 }
@@ -90,6 +93,7 @@ export const orderStatusInput = z.object({ status: z.enum(ORDER_STATUSES.filter(
 const CONFIRMABLE: OrderStatus[] = ['awaiting_payment', 'payment_review']
 /** Nothing left for a person to do. */
 const CLOSED: OrderStatus[] = ['done', 'cancelled']
+const OPEN = ORDER_STATUSES.filter((s) => !CLOSED.includes(s))
 
 /**
  * The order's conversation is one the person sees. Admins see every order of the company, those left
@@ -118,7 +122,7 @@ export class OrderService {
       .values({
         tenantId,
         conversationId,
-        code: newCode(),
+        code: newOrderCode(),
         status: waitsForProof ? 'awaiting_payment' : 'payment_review',
         sourceKey,
         customerName: r.customerName,
@@ -167,6 +171,7 @@ export class OrderService {
         id: orders.id,
         code: orders.code,
         status: orders.status,
+        origin: orders.origin,
         conversationId: orders.conversationId,
         contactName: sql<string | null>`coalesce(${contacts.name}, ${contacts.displayName})`,
         customerName: orders.customerName,
@@ -208,12 +213,14 @@ export class OrderService {
       .limit(filters.soldOn ? 2000 : 200)
     if (!rows.length) return []
     const lines = await scope.tx
-      .select({ orderId: orderLines.orderId, name: orderLines.name, quantity: orderLines.quantity, saleUnit: orderLines.saleUnit, unitPriceCents: orderLines.unitPriceCents })
+      .select({ orderId: orderLines.orderId, variantId: productVariants.id, name: orderLines.name, quantity: orderLines.quantity, saleUnit: orderLines.saleUnit, unitPriceCents: orderLines.unitPriceCents })
       .from(orderLines)
+      .leftJoin(productVariants, and(eq(productVariants.tenantId, orderLines.tenantId), sql`${productVariants.id}::text = ${orderLines.productRef}`))
       .where(and(eq(orderLines.tenantId, scope.tenantId), inArray(orderLines.orderId, rows.map((r) => r.id))))
       .orderBy(orderLines.position)
     return rows.map(({ methodId, methodName, methodType, ...row }) => ({
       ...row,
+      currency: methodType ? currencyOf(methodType) : row.origin === 'payment' ? 'VES' : 'USD',
       paymentMethod: methodId && methodName && methodType ? { id: methodId, name: methodName, type: methodType, currency: currencyOf(methodType) } : null,
       lines: lines.filter((l) => l.orderId === row.id).map(({ orderId: _, ...line }) => line),
     }))
@@ -232,7 +239,8 @@ export class OrderService {
       .select({ code: saleReceipts.code, createdAt: saleReceipts.createdAt })
       .from(saleReceipts)
       .where(and(eq(saleReceipts.tenantId, scope.tenantId), eq(saleReceipts.orderId, orderId)))
-    const expected = expectedAmount(order, order.paymentMethod?.currency ?? 'USD')
+    // Without knowing what was bought, there is nothing to compare what arrived with.
+    const expected = !order.lines.length ? null : expectedAmount(order, order.currency)
     const alerts = await paymentAlerts(scope, { id: order.id, paymentMethodId: order.paymentMethod?.id ?? null, paymentReference: order.paymentReference }, { expected, received: order.receivedAmount })
     return { ...order, receipts, saleReceipt: saleReceipt ?? null, expectedAmount: expected, alerts }
   }
@@ -257,7 +265,7 @@ export class OrderService {
    */
   private async lock(scope: MemberScope, orderId: string) {
     const [order] = await scope.tx
-      .select({ id: orders.id, code: orders.code, status: orders.status, paymentMethodId: orders.paymentMethodId, paymentReference: orders.paymentReference })
+      .select({ id: orders.id, code: orders.code, status: orders.status, origin: orders.origin, paymentMethodId: orders.paymentMethodId, paymentReference: orders.paymentReference })
       .from(orders)
       .where(and(eq(orders.tenantId, scope.tenantId), eq(orders.id, orderId), visibleOrder(scope)))
       .for('update')
@@ -290,7 +298,8 @@ export class OrderService {
       .where(and(eq(orders.tenantId, scope.tenantId), eq(orders.id, orderId)))
       .returning({ conversationId: orders.conversationId })
     const conversationId = updated!.conversationId
-    if (conversationId && CLOSED.includes(status) && !(await this.hasOpenOrder(scope, conversationId))) await returnToAgent(scope, conversationId)
+    if (conversationId && CLOSED.includes(status) && !(await this.hasOrder(scope, conversationId, OPEN))) await returnToAgent(scope, conversationId)
+    else await this.settleReview(scope, conversationId)
     return outcome
   }
 
@@ -302,6 +311,7 @@ export class OrderService {
     const wasSold = SOLD.includes(order.status)
     const isSold = SOLD.includes(to)
     if (isSold && !wasSold) {
+      if (order.origin === 'payment' && !(await hasLines(scope, order.id))) throw new OrderWithoutLinesError()
       await checkPaymentProof(scope, order)
       return { stockShortfalls: await takeStock(scope, order) }
     }
@@ -316,13 +326,36 @@ export class OrderService {
     return {}
   }
 
-  private async hasOpenOrder(scope: TenantScope, conversationId: string): Promise<boolean> {
-    const [open] = await scope.tx
+  /**
+   * No payment left to review in the conversation: the agent may tell how the order is going again,
+   * as with an order it took itself.
+   */
+  private async settleReview(scope: TenantScope, conversationId: string | null): Promise<void> {
+    if (!conversationId || (await this.hasOrder(scope, conversationId, ['payment_review']))) return
+    await scope.tx
+      .update(conversations)
+      .set({ handoffReason: 'order_placed' })
+      .where(and(eq(conversations.tenantId, scope.tenantId), eq(conversations.id, conversationId), eq(conversations.handoffReason, 'payment_received')))
+  }
+
+  private async hasOrder(scope: TenantScope, conversationId: string, statuses: OrderStatus[]): Promise<boolean> {
+    const [found] = await scope.tx
       .select({ id: orders.id })
       .from(orders)
-      .where(and(eq(orders.tenantId, scope.tenantId), eq(orders.conversationId, conversationId), notInArray(orders.status, CLOSED)))
+      .where(and(eq(orders.tenantId, scope.tenantId), eq(orders.conversationId, conversationId), inArray(orders.status, statuses)))
       .limit(1)
-    return open !== undefined
+    return found !== undefined
+  }
+
+  /**
+   * A person writes what an order opened by a payment is for («Qué compró», «Corregir pedido»),
+   * while nobody confirmed it. An order the agent took keeps what the customer agreed to.
+   */
+  async setLines(scope: MemberScope, orderId: string, input: OrderLinesInput): Promise<void> {
+    const order = await this.lock(scope, orderId)
+    if (order.origin !== 'payment' || !CONFIRMABLE.includes(order.status)) throw new OrderNotEditableError()
+    await checkMethod(scope, input.paymentMethodId)
+    await replaceLines(scope, orderId, await linesFrom(scope, input), { paymentMethodId: input.paymentMethodId })
   }
 
   /**
@@ -338,6 +371,7 @@ export class OrderService {
       .set({ status: 'confirmed', updatedAt: sql`now()`, ...this.confirmedFields(scope, order.status, 'confirmed') })
       .where(and(eq(orders.tenantId, scope.tenantId), eq(orders.id, orderId)))
       .returning({ conversationId: orders.conversationId, code: orders.code, customerName: orders.customerName })
+    await this.settleReview(scope, confirmed!.conversationId)
     return { ...confirmed!, ...outcome }
   }
 }

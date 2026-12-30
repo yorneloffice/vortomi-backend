@@ -58,7 +58,7 @@ import type { InboxFeed } from '../modules/realtime/inbox-feed.ts'
 import { realtimeRoutes } from '../modules/realtime/realtime.routes.ts'
 import { ReportService } from '../modules/reports/report-service.ts'
 import { reportsRoutes } from '../modules/reports/reports.routes.ts'
-import type { TemplateRegistry, WabaDirectory, WhatsAppSender } from '../modules/whatsapp/cloud-api.client.ts'
+import type { MediaDownloader, TemplateRegistry, WabaDirectory, WhatsAppSender } from '../modules/whatsapp/cloud-api.client.ts'
 import { type AgentAvailability, agentRoutes } from '../modules/agent/agent.routes.ts'
 import { DeliveryService } from '../modules/delivery/delivery-service.ts'
 import { deliveryRoutes } from '../modules/delivery/delivery.routes.ts'
@@ -74,6 +74,8 @@ import { companySubscriptionRoutes } from '../modules/subscriptions/subscription
 import { SubscriptionPaymentService } from '../modules/subscriptions/subscription-payment-service.ts'
 import type { PaymentProofStore } from '../modules/subscriptions/payment-proof-store.ts'
 import { PlatformPlanService } from '../modules/platform/platform-plans.ts'
+import { PaymentRegistration } from '../modules/orders/payment-registration.ts'
+import type { PurchaseReader } from '../modules/orders/purchase-reader.ts'
 import { orderRoutes } from '../modules/orders/orders.routes.ts'
 import { ReceiptSettingsService } from '../modules/sale-receipts/receipt-settings-service.ts'
 import { SaleReceiptService } from '../modules/sale-receipts/sale-receipt-service.ts'
@@ -109,6 +111,8 @@ export interface ApiOptions {
   authenticatorFactors?: AuthenticatorFactors
   staffAccounts?: StaffAccounts
   mediaStores: MediaStores
+  /** «Registrar como pago»: Meta's originals, and what finds in the chat what a payment is for. */
+  payments: { downloader: MediaDownloader; purchases: PurchaseReader } | null
   paymentProofs: PaymentProofStore | null
   accountEmails: AccountEmails | null
   resetLinks: PasswordResetLinks
@@ -131,7 +135,7 @@ export const publicApiRoutes: FastifyPluginAsync<{ db: Database; resetLinks: Pas
  * The panel's API (/api). Everything in here requires a verified Supabase session;
  * company data is only reached through inCompany() (membership + withTenant).
  */
-export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verifier, credentials, sender, templateRegistry, wabaDirectory, feed, bcv, catalogs, catalogConnections, aiModels, agent, signup, authenticatorFactors, staffAccounts, mediaStores, paymentProofs, accountEmails, resetLinks }) => {
+export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verifier, credentials, sender, templateRegistry, wabaDirectory, feed, bcv, catalogs, catalogConnections, aiModels, agent, signup, authenticatorFactors, staffAccounts, mediaStores, payments, paymentProofs, accountEmails, resetLinks }) => {
   installErrorHandler(app, toApiError)
   app.decorateRequest('identity', null)
   app.addHook('onRequest', authenticate(verifier))
@@ -207,7 +211,7 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, { db, verif
   const confirmation = new OrderConfirmation(orders, botDelivery)
   const receiptSettings = new ReceiptSettingsService()
   const saleReceipts = new SaleReceiptService(orders, receiptSettings, botDelivery)
-  await app.register(orderRoutes, { prefix: COMPANY, db, orders, confirmation, saleReceipts, dailyClose: new DailyCloseService(orders) })
+  await app.register(orderRoutes, { prefix: COMPANY, db, orders, confirmation, saleReceipts, dailyClose: new DailyCloseService(orders), registration: new PaymentRegistration(db, conversationQueries, credentials, payments?.downloader ?? null, mediaStores, payments?.purchases ?? null, app.log) })
   await app.register(saleReceiptRoutes, { prefix: COMPANY, db, settings: receiptSettings, receipts: saleReceipts })
   await app.register(workspaceRoutes, {
     prefix: COMPANY,

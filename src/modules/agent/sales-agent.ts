@@ -10,7 +10,8 @@ import { isOpenAt } from '../messaging/business-hours.ts'
 import { type TenantScope, withTenant } from '../tenancy/tenant-scope.ts'
 import { type PromptFacts, orderLineText, systemPrompt } from './agent-prompt.ts'
 import { historyText, mediaTurn } from './media-turn.ts'
-import { type AgentCatalog, catalogRules, externalCatalog, inventoryCatalog } from './agent-catalog.ts'
+import { companyCatalog } from './company-catalog.ts'
+import { monthOf, recordUsage } from './agent-usage.ts'
 import { promisesAnAnswer, saysOrderTaken } from './promise-check.ts'
 import { type AgentIntent, type OrderDesk, agentTools, handOffTool } from './agent-tools.ts'
 import { dayIn } from '../../shared/time-zone.ts'
@@ -122,7 +123,7 @@ export class SalesAgent {
       // Product questions while the company's system cannot be read: always the same short line.
       const body = (intent.placed && paymentBody(intent.placed.quote)) || (intent.handoff === 'catalog_unavailable' ? platform.phrases['catalog.cannot_be_read'] : reply.text)
       const draft = await withTenant(this.db, tenantId, async (scope) => {
-        await this.count(scope, reply.usage)
+        await recordUsage(scope, this.now(), reply.usage)
         // The customer wrote again while the model was thinking: this answer missed that message, so
         // it is dropped and the conversation is answered again with everything (never two answers).
         // An order just placed or a hand-off already happened, so those always go out.
@@ -149,7 +150,7 @@ export class SalesAgent {
       return { system: systemPrompt(platform, context.facts), history: context.history, tools: agentTools(platform.actions, intent, { ...own, catalog: null, desk: null }) }
     }
     // Searching first usually saves the model a second round trip (one call instead of two).
-    const catalog = await this.catalogFor(platform, tenantId, context.facts.bsPerUsd, context.useSystemRate)
+    const catalog = await companyCatalog({ db: this.db, platform, catalogs: this.options.catalogs }, tenantId, context.facts.bsPerUsd, context.useSystemRate)
     const found = await catalog.forPrompt(context.customerText)
     // A confirmed order is saved in its own transaction, once per customer message.
     const desk: OrderDesk | null = context.facts.delivery
@@ -168,19 +169,6 @@ export class SalesAgent {
       history: context.history,
       tools: agentTools(platform.actions, intent, { ...own, catalog, desk, catalogDown: found.unavailable === true }),
     }
-  }
-
-  /**
-   * The company's own system when it has one connected, priced at its rate or the company's one
-   * («Usar la tasa de mi sistema»); Vortomi's inventory otherwise.
-   */
-  private async catalogFor(platform: Platform, tenantId: string, companyRate: string | null, useSystemRate: boolean): Promise<AgentCatalog> {
-    const rules = catalogRules(platform)
-    const lookup = (await this.options.catalogs?.lookup(tenantId)) ?? { source: 'inventory' as const }
-    if (lookup.source === 'inventory') return inventoryCatalog(rules, this.db, tenantId, companyRate)
-    // A system without a rate of its own is priced at the company's, whatever that switch says.
-    const ownRate = useSystemRate && (lookup.catalog === null || lookup.catalog.bsPerUsd !== null)
-    return externalCatalog(rules, lookup.catalog, ownRate ? { from: 'system' } : { from: 'company', bsPerUsd: companyRate })
   }
 
   /**
@@ -361,7 +349,7 @@ export class SalesAgent {
         orders: (await new OrderService().recentFor(scope, conversationId)).map((o) => ({
           status: o.status,
           fulfillment: o.fulfillment,
-          items: o.lines.map(orderLineText).join(', '),
+          items: o.lines.map(orderLineText).join(', ') || platform.live.orders.fragments.not_detailed,
           placedOn: dayIn(o.createdAt, company.timezone),
         })),
         followUp,
@@ -404,20 +392,6 @@ export class SalesAgent {
         ),
       )
   }
-
-  private async count(scope: TenantScope, usage: { inputTokens: number; outputTokens: number }): Promise<void> {
-    await scope.tx
-      .insert(agentUsage)
-      .values({ tenantId: scope.tenantId, month: monthOf(this.now()), replies: 1, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens })
-      .onConflictDoUpdate({
-        target: [agentUsage.tenantId, agentUsage.month],
-        set: {
-          replies: sql`${agentUsage.replies} + 1`,
-          inputTokens: sql`${agentUsage.inputTokens} + ${usage.inputTokens}`,
-          outputTokens: sql`${agentUsage.outputTokens} + ${usage.outputTokens}`,
-        },
-      })
-  }
 }
 
 /** A message stored later than this (recovered after an outage) gets no automatic answer. */
@@ -441,6 +415,3 @@ function paymentBody(quote: OrderQuote): string | null {
     bsPerUsd: quote.bsPerUsd,
   })
 }
-
-/** First day of the month in UTC, the key of agent_usage. */
-export const monthOf = (at: Date) => `${at.toISOString().slice(0, 7)}-01`

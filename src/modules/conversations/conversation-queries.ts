@@ -1,9 +1,10 @@
 import { type SQL, and, desc, eq, exists, ilike, or, sql } from 'drizzle-orm'
-import { contactTags, contacts, conversations, messageMedia, messageStatusEvents, messages } from '../../db/schema/index.ts'
+import { contactTags, contacts, conversations, mediaFiles, messageMedia, messageStatusEvents, messages, orderReceipts, orders } from '../../db/schema/index.ts'
 import type { DeliveryStatus, MessageType } from '../../db/schema/enums.ts'
 import { type Cursor, encodeCursor, likePattern } from '../../shared/pagination.ts'
 import type { MemberScope } from '../access/member-scope.ts'
 import { assignedTo, assigneeIds, unassigned, visibleConversations } from './visibility.ts'
+import { waiting } from './waiting.ts'
 
 export type DeliveryState = DeliveryStatus | 'pending'
 
@@ -48,6 +49,8 @@ const columns = {
   agentPausedUntil: conversations.agentPausedUntil,
   // Who: a member of the team, or null for the owner on the phone.
   agentPausedByUserId: conversations.agentPausedByUserId,
+  // What it needs from a person now («Por atender»), or null.
+  waiting,
   lastActivityAt: conversations.lastActivityAt,
   channelAccountId: contacts.channelAccountId,
   contact: { id: contacts.id, waId: contacts.waId, name: contacts.name, displayName: contacts.displayName },
@@ -143,6 +146,12 @@ export class ConversationQueries {
         mediaStatus: messageMedia.status,
         mediaFileName: messageMedia.fileName,
         mediaSizeBytes: messageMedia.sizeBytes,
+        // Its file is already the receipt of an order («Registrar como pago» is not offered again).
+        isPayment: sql<boolean>`${messages.waMediaId} is not null and exists (
+          select 1 from ${mediaFiles} f
+            join ${orderReceipts} r on r.tenant_id = f.tenant_id and r.media_id = f.id
+            join ${orders} o on o.tenant_id = r.tenant_id and o.id = r.order_id and o.status <> 'cancelled'
+          where f.tenant_id = ${messages}.tenant_id and f.wa_media_id = ${messages}.wa_media_id)`,
       })
       .from(messages)
       .leftJoin(messageMedia, and(eq(messageMedia.tenantId, messages.tenantId), eq(messageMedia.messageId, messages.id)))

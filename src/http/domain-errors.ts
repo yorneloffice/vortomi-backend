@@ -52,7 +52,9 @@ import {
 import { AssigneeCannotAttendError, ConversationNotFoundError, MentionNotMemberError } from '../modules/conversations/conversation-commands.ts'
 import { MediaNotFoundError } from '../modules/chat-media/chat-media.routes.ts'
 import { SessionUnknownError } from '../modules/account/my-account.ts'
+import { OrderNotEditableError, OrderQuantityError, OrderWithoutLinesError } from '../modules/orders/order-lines.ts'
 import { OrderNotFoundError } from '../modules/orders/order-service.ts'
+import { NotAPaymentFileError } from '../modules/orders/payment-registration.ts'
 import { PaymentReferenceRequiredError, PaymentReferenceUsedError } from '../modules/orders/payment-proof.ts'
 import { InvalidPictureError } from '../modules/sale-receipts/picture.ts'
 import { ReceiptAlreadyIssuedError, SaleReceiptNotFoundError } from '../modules/sale-receipts/sale-receipt-service.ts'
@@ -138,6 +140,10 @@ const DOMAIN_ERRORS: [ErrorClass, ApiError['statusCode'], string][] = [
   [AiModelKeyMissingError, 409, 'ai_model_key_missing'],
   [AssigneeCannotAttendError, 422, 'assignee_cannot_attend'],
   [OrderNotFoundError, 404, 'order_not_found'],
+  [OrderNotEditableError, 409, 'order_not_editable'],
+  [OrderWithoutLinesError, 409, 'order_without_lines'],
+  [OrderQuantityError, 422, 'order_quantity'],
+  [NotAPaymentFileError, 422, 'not_a_payment_file'],
   [PaymentReferenceRequiredError, 409, 'payment_reference_required'],
   [PaymentReferenceUsedError, 409, 'payment_reference_used'],
   [SaleReceiptNotFoundError, 404, 'sale_receipt_not_found'],

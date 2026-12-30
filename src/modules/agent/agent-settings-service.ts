@@ -7,7 +7,7 @@ import type { SuggestedSheet } from '../knowledge/business-types.ts'
 import { modeOf } from '../knowledge/company-content.ts'
 import type { Knowledge } from '../knowledge/knowledge.ts'
 import type { AgentDocumentService } from './agent-document-service.ts'
-import { monthOf } from './sales-agent.ts'
+import { monthOf } from './agent-usage.ts'
 
 /** What each form of «Ajustes → Agente» may save: closed lists taken from the knowledge folder. */
 export function settingsInputs({ platform: { rules, areas, areaModes, settings } }: Knowledge) {

@@ -41,7 +41,8 @@ export interface PromptFacts {
 /** An order as the agent tells it: what was ordered, how it is received and where it stands. */
 export interface OrderFact {
   status: OrderStatus
-  fulfillment: Fulfillment
+  /** Null: not agreed yet (an order opened by a payment). */
+  fulfillment: Fulfillment | null
   /** "2 × Recarga 19L, 0.75 kg of Queso blanco" */
   items: string
   /** Day it was placed, on the company's calendar (yyyy-mm-dd). */
@@ -56,7 +57,7 @@ export function orderLineText(line: { name: string; quantity: number; saleUnit: 
 /** The customer's orders and how each one is going; nothing when they never ordered here. */
 export function ordersText({ texts, fragments }: LiveData['orders'], orders: readonly OrderFact[] | undefined): string {
   if (!orders?.length) return ''
-  const list = orders.map((o) => fill(texts.line, { date: o.placedOn, fulfillment: fragments[o.fulfillment], items: o.items, status: fragments[o.status] }))
+  const list = orders.map((o) => fill(texts.line, { date: o.placedOn, fulfillment: fragments[o.fulfillment ?? 'to_agree'], items: o.items, status: fragments[o.status] }))
   return [texts.list, ...list].join('\n')
 }
 

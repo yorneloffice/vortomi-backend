@@ -160,7 +160,7 @@ const delivery = source('delivery', texts('not_set', 'off', 'flat_per_order', 'f
 })
 const paymentMethods = source('payment_methods', texts('none', 'one', 'several')).extend({ fragments: texts('method', 'VES', 'USD', 'EUR') })
 const orders = source('orders', texts('list', 'line')).extend({
-  fragments: texts('delivery', 'pickup', 'awaiting_payment', 'payment_review', 'confirmed', 'done', 'cancelled'),
+  fragments: texts('delivery', 'pickup', 'to_agree', 'not_detailed', 'awaiting_payment', 'payment_review', 'confirmed', 'done', 'cancelled'),
 })
 
 export const liveDataFile = z.strictObject({

@@ -1,6 +1,6 @@
 import { type SQL, sql } from 'drizzle-orm'
 import type { Database } from '../../db/client.ts'
-import { monthOf } from '../agent/sales-agent.ts'
+import { monthOf } from '../agent/agent-usage.ts'
 
 /** Days and months are counted in Venezuela's time, like the companies' own reports. */
 const ZONE = 'America/Caracas'

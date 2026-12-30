@@ -12,7 +12,8 @@ import type { CatalogConnectionService } from './modules/catalog-source/catalog-
 import type { CatalogSources } from './modules/catalog-source/catalog-sources.ts'
 import type { BcvRateService } from './modules/exchange-rates/bcv-rate.service.ts'
 import type { InboxFeed } from './modules/realtime/inbox-feed.ts'
-import type { TemplateRegistry, WabaDirectory, WhatsAppSender } from './modules/whatsapp/cloud-api.client.ts'
+import type { PurchaseReader } from './modules/orders/purchase-reader.ts'
+import type { MediaDownloader, TemplateRegistry, WabaDirectory, WhatsAppSender } from './modules/whatsapp/cloud-api.client.ts'
 import { webhookRoutes } from './modules/whatsapp/webhook.routes.ts'
 import type { BusinessTokenExchange } from './modules/whatsapp/meta-oauth.client.ts'
 import type { SignupLaunch } from './modules/channels/channel-signup.routes.ts'
@@ -59,6 +60,8 @@ export interface AppDependencies {
   appWatch?: Pick<AppSubscriptionWatch, 'wake'>
   /** Where the chat's files are kept (Cloudinary, Supabase Storage); unset: only on the phone. */
   mediaStores?: MediaStores
+  /** «Registrar como pago»; unset: from our own copy of the photo, and a person says what was bought. */
+  payments?: { downloader: MediaDownloader; purchases: PurchaseReader }
   /** Where the receipts of the payments to Vortomi are kept (private); unset: they cannot be sent. */
   paymentProofs?: PaymentProofStore | null
 }
@@ -125,6 +128,7 @@ export async function buildApp(deps: AppDependencies, logger: FastifyServerOptio
     ...(deps.signup ? { signup: deps.signup } : {}),
     ...(deps.authenticatorFactors ? { authenticatorFactors: deps.authenticatorFactors } : {}),
     ...(deps.staffAccounts ? { staffAccounts: deps.staffAccounts } : {}),
+    payments: deps.payments ?? null,
     mediaStores: deps.mediaStores ?? { cloudinary: null, supabase: null },
     paymentProofs: deps.paymentProofs ?? null,
     accountEmails: deps.accountEmails ?? null,

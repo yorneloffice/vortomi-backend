@@ -156,8 +156,9 @@ export const DEFAULT_HUMAN_PAUSE_MINUTES: HumanPauseMinutes = 30
 
 /** Why a conversation was passed from the agent to a person ('purchase': orders are taken by people, for now). */
 // catalog_unavailable: the customer asked about products while the company's own system could not be read.
+// payment_received: the customer sent a payment nobody was waiting for; it became an order to review.
 // topic_for_team: the message is about an area the company chose to attend itself (Ajustes → Agente → Quién atiende).
-export const HANDOFF_REASONS = ['customer_asked', 'purchase', 'order_placed', 'agent_unsure', 'agent_error', 'limit_reached', 'catalog_unavailable', 'media_received', 'topic_for_team'] as const
+export const HANDOFF_REASONS = ['customer_asked', 'purchase', 'order_placed', 'agent_unsure', 'agent_error', 'limit_reached', 'catalog_unavailable', 'media_received', 'topic_for_team', 'payment_received'] as const
 export type HandoffReason = (typeof HANDOFF_REASONS)[number]
 
 /** The topics a company tells apart: who attends each one, and what each information sheet is about (knowledge/platform/areas.json). */
@@ -190,6 +191,10 @@ export type DeliveryCharge = (typeof DELIVERY_CHARGES)[number]
  */
 export const ORDER_STATUSES = ['awaiting_payment', 'payment_review', 'confirmed', 'done', 'cancelled'] as const
 export type OrderStatus = (typeof ORDER_STATUSES)[number]
+
+/** Where an order came from: taken by the sales agent, or opened by a payment the customer sent in the chat. */
+export const ORDER_ORIGINS = ['agent', 'payment'] as const
+export type OrderOrigin = (typeof ORDER_ORIGINS)[number]
 
 /** Who makes an order's sale receipt: Vortomi, the team (its own image), or nobody. */
 export const RECEIPT_MODES = ['vortomi', 'own', 'off'] as const
